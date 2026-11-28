@@ -191,9 +191,9 @@ fn main() {
         let mut over = false;
         while Instant::now() < until && !over {
             if watching.is_none()
-                && let Some(m) = roster.iter().find(|m| m.user_id != me && m.publishes("v"))
+                && let Some(m) = roster.iter().find(|m| m.user_id != me && m.publishes(Feed::Voice))
             {
-                let url = format!("{}/{}/whep?token={token}", tokens.whep_base.trim_end_matches('/'), place.path(m.mid, "v"));
+                let url = format!("{}/{}/whep?token={token}", tokens.whep_base.trim_end_matches('/'), place.path(m.mid, Feed::Voice));
                 let (p, f) = (peak.clone(), frames.clone());
                 let link = rtc::watch(&api, &url, &ice, false, Some(&frame_key), move |track| {
                     if let Track::Audio(a) = track {

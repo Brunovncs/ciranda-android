@@ -385,7 +385,7 @@ impl Engine {
                 let Ok(info) = serde_json::from_value::<CallInfo>(v.get("call").cloned().unwrap_or_default()) else { return };
                 let id = info.conversation_id;
                 if info.state == CallPhase::Ended {
-                    let outcome = info.outcome.clone().unwrap_or_default();
+                    let outcome = info.outcome.map(CallOutcome::as_str).unwrap_or_default().to_string();
                     s.call_outcomes.insert(id, outcome.clone());
                     s.calls.remove(&id);
                     s.call_rosters.remove(&id);
@@ -542,7 +542,7 @@ impl Engine {
         }
         let ring = self.ring.take();
         if info.state == CallPhase::Ended
-            && info.outcome.as_deref() == Some("missed")
+            && info.outcome == Some(CallOutcome::Missed)
             && let Some(r) = ring
         {
             self.missed(&r);

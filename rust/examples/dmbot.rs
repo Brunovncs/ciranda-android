@@ -89,14 +89,15 @@ fn main() {
                     vault.learn(api.lookup_keys(&vault.unknown(m.sender_key.into_iter().chain(m.recipient_key))).await.unwrap_or_default());
                     let opened = vault.open_message(&m, peer);
                     let p = opened.private.clone().unwrap_or_default();
+                    let unreadable = p.unreadable();
                     println!(
                         "got {}: {:?}{}{}",
                         m.id,
                         opened.body,
                         p.file.map(|f| format!(" + file {} ({} bytes, {})", f.name, f.size, f.mime)).unwrap_or_default(),
-                        if p.unreadable { " [UNREADABLE]" } else { "" },
+                        if unreadable { " [UNREADABLE]" } else { "" },
                     );
-                    if !p.unreadable {
+                    if !unreadable {
                         let answer = send(&mut vault, format!("Recebi: {}", opened.body)).await;
                         println!("answered with {}", answer.id);
                     }

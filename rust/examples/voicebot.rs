@@ -75,8 +75,12 @@ fn main() {
         let roster: Vec<Member> = serde_json::from_value(joined["roster"].clone()).unwrap_or_default();
         let mut watching = Vec::new();
         let token = url::form_urlencoded::byte_serialize(tokens.token.as_bytes()).collect::<String>();
-        for m in roster.iter().filter(|m| m.user_id != me && m.publishes("v")) {
-            let url = format!("{}/{}/whep?token={token}", tokens.whep_base.trim_end_matches('/'), Place::Channel(channel).path(m.mid, "v"));
+        for m in roster.iter().filter(|m| m.user_id != me && m.publishes(Feed::Voice)) {
+            let url = format!(
+                "{}/{}/whep?token={token}",
+                tokens.whep_base.trim_end_matches('/'),
+                Place::Channel(channel).path(m.mid, Feed::Voice)
+            );
             let peak = Arc::new(AtomicU64::new(0));
             let frames = Arc::new(AtomicU64::new(0));
             let (p, f) = (peak.clone(), frames.clone());

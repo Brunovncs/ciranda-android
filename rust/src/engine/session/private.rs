@@ -134,9 +134,9 @@ fn preview_of(m: &Message, sender: &str, mine: bool) -> String {
     let p = m.private.clone().unwrap_or_default();
     let text = if let Some(call) = &p.call {
         crate::dm::call_line(call, sender, mine)
-    } else if p.out_of_place {
+    } else if p.out_of_place() {
         tr!("Message refused: it isn't where it was sent", "Mensagem recusada: ela não está onde foi enviada").into()
-    } else if p.unreadable {
+    } else if p.unreadable() {
         tr!("Message protected with a key this phone doesn't have", "Mensagem protegida com uma chave que este celular não tem").into()
     } else if m.body.trim().is_empty() {
         p.file.map(|f| format!("📎 {}", f.name)).unwrap_or_default()
@@ -214,9 +214,9 @@ impl Session {
                     let mine = m.user_id == Some(self.me.id);
                     v["private"] = json!({
                         "call": p.call.as_ref().map(|c| crate::dm::call_line(c, &self.display_name(m.user_id, None), mine)),
-                        "unreadable": p.unreadable,
-                        "outOfPlace": p.out_of_place,
-                        "unconfirmed": p.unconfirmed,
+                        "unreadable": p.unreadable(),
+                        "outOfPlace": p.out_of_place(),
+                        "unconfirmed": p.unconfirmed(),
                     });
                 }
                 v

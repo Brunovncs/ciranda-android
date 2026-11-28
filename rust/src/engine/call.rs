@@ -449,7 +449,7 @@ impl Call {
         let me = s.me.id;
         self.roster = roster;
         let wanted: HashMap<i64, UserId> =
-            self.roster.iter().filter(|m| m.user_id != me && m.publishes("v")).map(|m| (m.mid, m.user_id)).collect();
+            self.roster.iter().filter(|m| m.user_id != me && m.publishes(Feed::Voice)).map(|m| (m.mid, m.user_id)).collect();
         let gone: Vec<i64> = self.peers.iter().filter(|(mid, p)| wanted.get(mid) != Some(&p.user)).map(|(mid, _)| *mid).collect();
         for mid in gone {
             if let Some(p) = self.peers.remove(&mid) {
@@ -473,7 +473,7 @@ impl Call {
     fn peer_url(&self, mid: i64) -> Option<String> {
         let t = self.tokens.as_ref()?;
         let token = url::form_urlencoded::byte_serialize(t.token.as_bytes()).collect::<String>();
-        Some(format!("{}/{}/whep?token={token}", t.whep_base.trim_end_matches('/'), self.place().path(mid, "v")))
+        Some(format!("{}/{}/whep?token={token}", t.whep_base.trim_end_matches('/'), self.place().path(mid, Feed::Voice)))
     }
 
     fn connect_peer(&mut self, mid: i64, after: Duration, s: &Session, handle: &Handle) {
@@ -557,15 +557,7 @@ impl Call {
                 match link {
                     Ok(link) => {
                         log::info!("microphone published to slot {mid:?}");
-                        audio_engine().set_mic_sink(Some(Box::new(move |pcm: &[i16]| {
-                            let frame = libwebrtc::audio_frame::AudioFrame {
-                                data: pcm.to_vec().into(),
-                                sample_rate: audio::RATE,
-                                num_channels: 1,
-                                samples_per_channel: pcm.len() as u32,
-                            };
-                            let _ = futures::executor::block_on(source.capture_frame(&frame));
-                        })));
+                        audio_engine().set_mic_sink(Some(Box::new(move |pcm: &[i16]| audio::send_pcm(&source, pcm, 1))));
                         let link = Arc::new(link);
                         c.mic = Some(link.clone());
                         c.mic_backoff.reset();

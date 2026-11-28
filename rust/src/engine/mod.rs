@@ -14,7 +14,7 @@ mod watch;
 use crate::core::api::Api;
 use crate::core::cache::Cache;
 use crate::core::invite::Invite;
-use crate::core::settings::{SavedServer, Store, same_server};
+use crate::core::settings::{Language, SavedServer, Store, same_server};
 use crate::core::types::*;
 use crate::media::audio;
 use call::Call;
@@ -531,7 +531,7 @@ impl Engine {
             v.sound_volume = n.min(200) as u32;
         }
         if let Some(l) = get("language").and_then(Value::as_str) {
-            v.language = l.to_string();
+            v.language = l.into();
         }
         self.store.save();
         self.apply_audio_prefs();
@@ -542,17 +542,16 @@ impl Engine {
     fn apply_audio_prefs(&self) {
         use std::sync::atomic::Ordering::Relaxed;
         let v = &self.store.values;
-        let lang = if v.language.is_empty() { SYSTEM_LANG.get().map(String::as_str).unwrap_or("en") } else { &v.language };
+        let lang = if v.language == Language::System { SYSTEM_LANG.get().map(String::as_str).unwrap_or("en") } else { v.language.as_str() };
         crate::i18n::set(crate::i18n::resolve(if lang.starts_with("pt") { "pt" } else { "en" }));
         // The audio engine starts only for a call; until then there is nothing to set.
         let Some(a) = call::audio_started() else {
             return;
         };
         a.mic.echo_cancellation.store(v.echo_cancellation, Relaxed);
-        a.mic.noise_suppression.store(v.noise_suppression, Relaxed);
-        a.mic.neural.store(v.noise_suppressor != "classic", Relaxed);
+        a.mic.set_suppressor(audio::Suppressor::from_settings(v.noise_suppression, v.noise_suppressor));
         a.mic.auto_gain.store(v.auto_gain, Relaxed);
-        a.mic.gain.set(v.mic_gain as f32 / 100.);
+        a.mic.gain.set(audio::gain_from_percent(v.mic_gain));
         a.mic.gate.set(call::gate_threshold(v.mic_sensitivity));
     }
 
