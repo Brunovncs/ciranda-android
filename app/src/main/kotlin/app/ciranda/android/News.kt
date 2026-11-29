@@ -16,6 +16,17 @@ import java.time.LocalDate
 object News {
     val ENTRIES: List<Entry> = listOf(
         Entry(
+            "0.5.1", "2026-11-29",
+            better(
+                "Voice does a little less work on the phone: the microphone's sound goes into the call without being copied first.",
+                "A voz dá um pouco menos de trabalho ao celular: o som do microfone entra na chamada sem ser copiado antes.",
+            ),
+            better(
+                "Up-to-date components, with security fixes.",
+                "Componentes atualizados, com correções de segurança.",
+            ),
+        ),
+        Entry(
             "0.5.0", "2026-11-19",
             new(
                 "Private calls: call someone from your conversation, encrypted end to end, the same calls as on the computer.",
