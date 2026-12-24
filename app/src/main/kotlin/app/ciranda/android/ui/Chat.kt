@@ -56,6 +56,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
@@ -80,6 +81,8 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalViewConfiguration
+import androidx.compose.ui.platform.ViewConfiguration
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -98,6 +101,7 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withLink
 import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
@@ -266,6 +270,14 @@ private fun MessageRow(s: SessionState, place: Place, m: Message, grouped: Boole
     val ctx = LocalContext.current
     val haptic = LocalHapticFeedback.current
     var menu by remember { mutableStateOf(false) }
+    var deleting by remember { mutableStateOf(false) }
+    // The name's touch area, grown to 48dp, would cover the start of the message under it.
+    val touch = LocalViewConfiguration.current
+    val exactTouch = remember(touch) {
+        object : ViewConfiguration by touch {
+            override val minimumTouchTargetSize = DpSize.Zero
+        }
+    }
     val mine = m.userId == s.me.id
     val sealed = m.call != null || m.unreadable
     val user = s.user(m.userId)
@@ -299,10 +311,12 @@ private fun MessageRow(s: SessionState, place: Place, m: Message, grouped: Boole
                     if (!grouped) {
                         val time = remember(m.createdAt) { DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(m.createdAt)) }
                         Row {
-                            Text(
-                                m.author, color = p.text, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.titleSmall,
-                                modifier = Modifier.alignByBaseline().clip(RoundedCornerShape(4.dp)).then(toProfile),
-                            )
+                            CompositionLocalProvider(LocalViewConfiguration provides exactTouch) {
+                                Text(
+                                    m.author, color = p.text, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.titleSmall,
+                                    modifier = Modifier.alignByBaseline().clip(RoundedCornerShape(4.dp)).then(toProfile),
+                                )
+                            }
                             Box(Modifier.align(Alignment.CenterVertically)) { RoleMark(user?.role, 14.dp) }
                             Spacer(Modifier.width(8.dp))
                             Text(time, color = p.faint, style = MonoSmall, modifier = Modifier.alignByBaseline())
@@ -367,10 +381,28 @@ private fun MessageRow(s: SessionState, place: Place, m: Message, grouped: Boole
             if (mine || (s.me.admin && !place.dm)) {
                 MenuItem(Glyph.Delete, tr("Delete", "Apagar"), danger = true) {
                     menu = false
-                    Engine.send(if (place.dm) "dmDelete" else "delete", "id" to m.id)
+                    deleting = true
                 }
             }
         }
+    }
+    if (deleting) {
+        AlertDialog(
+            onDismissRequest = { deleting = false },
+            title = { Text(tr("Delete this message?", "Apagar esta mensagem?")) },
+            text = {
+                Text(
+                    if (place.dm) tr("It goes for both of you. This can't be undone.", "Ela some para os dois. Não dá para desfazer.") else tr("This can't be undone.", "Não dá para desfazer."),
+                )
+            },
+            confirmButton = {
+                Button({
+                    deleting = false
+                    Engine.send(if (place.dm) "dmDelete" else "delete", "id" to m.id)
+                }, kind = Kind.Danger) { Text(tr("Delete", "Apagar")) }
+            },
+            dismissButton = { Button({ deleting = false }, kind = Kind.Standard) { Text(tr("Cancel", "Cancelar")) } },
+        )
     }
 }
 

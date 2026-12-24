@@ -16,6 +16,17 @@ import java.time.LocalDate
 object News {
     val ENTRIES: List<Entry> = listOf(
         Entry(
+            "0.6.1", "2026-12-24",
+            better(
+                "Deleting a message asks first, as on the computer.",
+                "Apagar uma mensagem pede confirmação antes, como no computador.",
+            ),
+            fixed(
+                "Holding a short message opens its options, no longer the profile of whoever wrote it.",
+                "Segurar uma mensagem curta abre as opções dela, e não mais o perfil de quem escreveu.",
+            ),
+        ),
+        Entry(
             "0.6.0", "2026-12-24",
             new(
                 "Three tabs, Channels, People and Settings, and each chat fills the screen: less tapping around to get where you want.",
