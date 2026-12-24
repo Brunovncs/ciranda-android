@@ -139,6 +139,8 @@ pub struct Engine {
     /// A private conversation to open once its server is on screen and its list has loaded: a
     /// notification's, from another server.
     pub pending_dm: Option<(String, String, ConversationId)>,
+    /// A channel to open once its server is on screen, likewise.
+    pending_channel: Option<(String, String, ChannelId)>,
     /// A private call ringing for you, on this server or one listened to in the background.
     pub ring: Option<calls::Ring>,
     /// A call answered before its server was up with it in hand.
@@ -177,6 +179,7 @@ impl Engine {
             notify: false,
             watching: watch::Watching::default(),
             pending_dm: None,
+            pending_channel: None,
             ring: None,
             answering: None,
         };
@@ -362,6 +365,10 @@ impl Engine {
                 // conversations written so far go to disk now.
                 if !self.visible {
                     crate::core::runtime().spawn_blocking(crate::core::keystore::flush);
+                    if let Some(s) = self.session.as_mut() {
+                        s.viewing = None;
+                        s.save_reads();
+                    }
                 }
                 if self.visible {
                     if let Some(s) = self.session.as_mut().filter(|s| s.parked) {
@@ -372,9 +379,7 @@ impl Engine {
                     if let Some(s) = self.session.as_mut()
                         && let Some(id) = s.open_channel
                     {
-                        s.viewing = Some(id);
-                        s.mentioned.remove(&id);
-                        s.unread.remove(&id);
+                        s.view(id);
                         self.mark();
                     }
                     self.sync_watch();
@@ -399,17 +404,16 @@ impl Engine {
             }
             "open" => {
                 if let (Some(id), Some(s)) = (int("channelId"), self.session.as_mut()) {
+                    s.close_dm();
                     s.open(id, &self.handle);
-                    let server = s.api.base();
-                    self.store.values.set_last_channel(&server, id);
-                    self.store.save();
                     self.mark();
                     self.mark_chat();
                 }
             }
             "close" => {
                 if let Some(s) = self.session.as_mut() {
-                    s.viewing = None;
+                    s.close();
+                    self.mark();
                 }
             }
             "older" => {
@@ -648,17 +652,14 @@ impl Engine {
             }
             return;
         }
-        // Opened once that server's conversations have loaded.
+        // Opened once that server's channels, or conversations, have loaded.
+        self.pending_channel = channel.map(|id| (url.to_string(), username.to_string(), id));
         self.pending_dm = conversation.map(|id| (url.to_string(), username.to_string(), id));
         let Some(saved) =
             self.store.values.saved_servers.iter().find(|s| same_server(&s.url, url) && s.username.eq_ignore_ascii_case(username)).cloned()
         else {
             return;
         };
-        if let Some(id) = channel {
-            self.store.values.set_last_channel(&saved.url, id);
-            self.store.save();
-        }
         self.resume(Some(&saved.url), Some(&saved.username));
     }
 
@@ -728,7 +729,10 @@ impl Engine {
                     for note in &done.notes {
                         e.toast(*note);
                     }
-                    let last = e.store.values.last_channel(&api.base());
+                    let here = |(url, name, _): &(String, String, ChannelId)| {
+                        same_server(url, &api.base()) && name.eq_ignore_ascii_case(&done.user.nickname)
+                    };
+                    let wanted = e.pending_channel.take().filter(here).map(|(_, _, id)| id);
                     // What was typed is done with: the door password and an invite too.
                     e.sign_in_form = json!({ "server": saved_host(&api.base()), "nickname": done.user.nickname, "register": false });
                     e.wrong_password = false;
@@ -736,7 +740,7 @@ impl Engine {
                         e.send(json!({ "type": "signedIn" }));
                     }
                     let mut s = Session::new(api, done, &e.handle);
-                    s.last_channel = last;
+                    s.wanted = wanted;
                     // Started with nothing on screen (at boot, for the notifications): not online
                     // there until the app is opened.
                     if !e.visible && e.call.is_none() && e.answering.is_none() {
@@ -846,6 +850,7 @@ impl Engine {
     fn end_session(&mut self) {
         self.leave();
         if let Some(mut s) = self.session.take() {
+            s.save_reads();
             s.stop();
         }
         self.mark_chat();

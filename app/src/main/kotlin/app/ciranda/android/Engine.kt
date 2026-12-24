@@ -192,6 +192,10 @@ data class PrivateState(
     val open: OpenConversation? = null,
 )
 
+/** A text channel's last message, for its row in the list. */
+@Immutable
+data class Latest(val author: String, val mine: Boolean, val text: String, val at: Long)
+
 @Immutable
 data class SessionState(
     val url: String,
@@ -206,6 +210,7 @@ data class SessionState(
     val rosters: Map<Long, List<Member>>,
     val unread: Set<Long>,
     val mentioned: Map<Long, Int>,
+    val latest: Map<Long, Latest>,
     val openChannel: Long?,
     val maxFileBytes: Long?,
     val emojis: List<Emoji>,
@@ -542,6 +547,10 @@ private fun parseSession(o: JSONObject): SessionState {
     }
     val mentioned = mutableMapOf<Long, Int>()
     o.optJSONObject("mentioned")?.let { m -> for (k in m.keys()) mentioned[k.toLong()] = m.optInt(k) }
+    val latest = mutableMapOf<Long, Latest>()
+    o.optJSONObject("latest")?.let { l ->
+        for (k in l.keys()) l.optJSONObject(k)?.let { m -> latest[k.toLong()] = Latest(m.optString("author"), m.optBoolean("mine"), m.optString("text"), m.optLong("at")) }
+    }
     val emojis = o.optJSONArray("emojis").list { i ->
         val e = o.optJSONArray("emojis")!!.getJSONObject(i)
         Emoji(e.optString("name"), e.optString("hash"))
@@ -559,6 +568,7 @@ private fun parseSession(o: JSONObject): SessionState {
         rosters = rosters,
         unread = o.optJSONArray("unread").longs().toSet(),
         mentioned = mentioned,
+        latest = latest,
         openChannel = o.long("openChannel"),
         maxFileBytes = o.long("maxFileBytes"),
         emojis = emojis,

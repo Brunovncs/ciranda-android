@@ -7,8 +7,6 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
-import androidx.compose.foundation.Image
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -23,17 +21,9 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Fingerprint
-import androidx.compose.material.icons.filled.Lock
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -44,7 +34,6 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -57,7 +46,6 @@ import app.ciranda.android.MainActivity
 import app.ciranda.android.News
 import app.ciranda.android.Phase
 import app.ciranda.android.Prefs
-import app.ciranda.android.R
 import kotlinx.coroutines.delay
 
 @Composable
@@ -97,14 +85,14 @@ fun Root(activity: MainActivity) {
         AlertDialog(
             onDismissRequest = { activity.confirmLeave.value = null },
             title = { Text(tr("Leave the call?", "Sair da chamada?")) },
-            text = { Text(tr("Going there ends the voice call you're in.", "Ir para lá encerra a chamada de voz em que você está.")) },
+            text = { Text(tr("Going there ends it.", "Ir para lá encerra a chamada.")) },
             confirmButton = {
                 Button({
                     activity.confirmLeave.value = null
                     go()
                 }) { Text(tr("Leave and go", "Sair e ir")) }
             },
-            dismissButton = { TextButton({ activity.confirmLeave.value = null }) { Text(tr("Stay", "Ficar")) } },
+            dismissButton = { Button({ activity.confirmLeave.value = null }, kind = Kind.Standard) { Text(tr("Stay", "Ficar")) } },
         )
     }
     // "What's new", once per update: decided at start, shown once the app is past the lock and
@@ -128,13 +116,12 @@ fun Root(activity: MainActivity) {
         }
         AlertDialog(
             onDismissRequest = done,
-            icon = { Icon(Icons.Filled.Fingerprint, null) },
             title = { Text(tr("Lock Ciranda?", "Proteger o Ciranda?")) },
             text = {
                 Text(
                     tr(
-                        "Ask for your fingerprint, face or the phone's PIN to open Ciranda after a while away. You can change it in Settings.",
-                        "Pedir sua digital, rosto ou o PIN do celular para abrir o Ciranda depois de um tempo fora. Dá para mudar em Configurações.",
+                        "Ask for your fingerprint, face or PIN to open the app.",
+                        "Pedir sua digital, rosto ou PIN para abrir o app.",
                     ),
                 )
             },
@@ -147,7 +134,7 @@ fun Root(activity: MainActivity) {
                     }
                 }) { Text(tr("Turn on", "Ativar")) }
             },
-            dismissButton = { TextButton(done) { Text(tr("Not now", "Agora não")) } },
+            dismissButton = { Button(done, kind = Kind.Standard) { Text(tr("Not now", "Agora não")) } },
         )
     }
 }
@@ -193,9 +180,9 @@ private fun Connecting(state: AppState) {
         delay(4000)
         slow = true
     }
-    Box(Modifier.fillMaxSize().background(p.bg).systemBarsPadding(), contentAlignment = Alignment.Center) {
+    Box(Modifier.fillMaxSize().glow().systemBarsPadding(), contentAlignment = Alignment.Center) {
         Column(Modifier.widthIn(max = 420.dp).padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-            CircularProgressIndicator()
+            BrandMark(72.dp, pulsing = true)
             if (state.phase == Phase.SigningIn && state.formServer.isNotEmpty()) {
                 Spacer(Modifier.height(16.dp))
                 Text(
@@ -244,7 +231,7 @@ private fun LockScreen(activity: MainActivity) {
     }
     BackHandler { activity.moveTaskToBack(true) }
     Box(
-        Modifier.fillMaxSize().background(p.bg)
+        Modifier.fillMaxSize().glow()
             .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {}
             .systemBarsPadding(),
         contentAlignment = Alignment.Center,
@@ -254,21 +241,16 @@ private fun LockScreen(activity: MainActivity) {
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center,
         ) {
-            Image(painterResource(R.mipmap.ic_launcher), null, Modifier.size(72.dp))
+            BrandMark(72.dp)
             Spacer(Modifier.height(16.dp))
             Text(tr("Ciranda is locked", "O Ciranda está bloqueado"), style = MaterialTheme.typography.titleLarge, color = p.text)
-            Spacer(Modifier.height(6.dp))
-            Text(
-                tr("Unlock with your fingerprint, face or the phone's PIN.", "Desbloqueie com sua digital, rosto ou o PIN do celular."),
-                color = p.muted, textAlign = TextAlign.Center,
-            )
             error?.let {
                 Spacer(Modifier.height(12.dp))
                 Text(it, color = p.danger, textAlign = TextAlign.Center)
             }
             Spacer(Modifier.height(24.dp))
-            Button(ask, Modifier.fillMaxWidth().height(50.dp), enabled = !asking, shape = RoundedCornerShape(12.dp)) {
-                Icon(Icons.Filled.Lock, null)
+            Button(ask, Modifier.fillMaxWidth().height(50.dp), enabled = !asking) {
+                Icon(Glyph.Lock, null, Modifier.size(19.dp))
                 Spacer(Modifier.width(8.dp))
                 Text(tr("Unlock", "Desbloquear"))
             }

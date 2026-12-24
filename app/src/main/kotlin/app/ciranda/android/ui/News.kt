@@ -1,6 +1,5 @@
 package app.ciranda.android.ui
 
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -16,27 +15,24 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.AutoAwesome
-import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.KeyboardArrowUp
-import androidx.compose.material3.Button
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalConfiguration
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -45,7 +41,6 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import app.ciranda.android.News
-import app.ciranda.android.R
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 
@@ -61,10 +56,10 @@ fun NewsDialog(entries: List<News.Entry>, since: String?, onClose: () -> Unit) {
     Dialog(onClose, DialogProperties(usePlatformDefaultWidth = false)) {
         Column(
             Modifier.padding(horizontal = 16.dp).widthIn(max = 520.dp).fillMaxWidth().heightIn(max = maxHeight)
-                .clip(RoundedCornerShape(20.dp)).background(p.surface).border(1.dp, p.border, RoundedCornerShape(20.dp)),
+                .clip(Radius.Dialog).background(p.surface).border(1.dp, p.strong, Radius.Dialog),
         ) {
             Row(Modifier.fillMaxWidth().padding(start = 20.dp, top = 20.dp, end = 8.dp, bottom = 12.dp), verticalAlignment = Alignment.Top) {
-                Image(painterResource(R.mipmap.ic_launcher), null, Modifier.size(44.dp).clip(RoundedCornerShape(12.dp)))
+                BrandMark(44.dp)
                 Spacer(Modifier.width(14.dp))
                 Column(Modifier.weight(1f).padding(top = 2.dp)) {
                     Text(
@@ -72,9 +67,9 @@ fun NewsDialog(entries: List<News.Entry>, since: String?, onClose: () -> Unit) {
                         style = MaterialTheme.typography.titleLarge, color = p.text,
                         modifier = Modifier.semantics { heading() },
                     )
-                    Text(subtitle(entries, since), style = MaterialTheme.typography.bodySmall, color = p.muted)
+                    subtitle(since)?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = p.muted) }
                 }
-                IconButton(onClose) { Icon(Icons.Filled.Close, tr("Close", "Fechar"), tint = p.muted) }
+                IconButton(onClose) { Icon(Glyph.Close, tr("Close", "Fechar"), tint = p.muted) }
             }
             Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).padding(bottom = 16.dp)) {
                 entries.forEachIndexed { i, e ->
@@ -83,23 +78,16 @@ fun NewsDialog(entries: List<News.Entry>, since: String?, onClose: () -> Unit) {
                 }
             }
             Row(
-                Modifier.fillMaxWidth().background(p.raised).topBorder(p.border).padding(horizontal = 16.dp, vertical = 12.dp),
+                Modifier.fillMaxWidth().background(p.layer).topBorder(p.border).padding(horizontal = 16.dp, vertical = 12.dp),
                 horizontalArrangement = Arrangement.End,
             ) {
-                Button(onClose, shape = RoundedCornerShape(12.dp)) { Text(if (greeting) tr("Got it", "Entendi") else tr("Close", "Fechar")) }
+                Button(onClose) { Text(if (greeting) tr("Got it", "Entendi") else tr("Close", "Fechar")) }
             }
         }
     }
 }
 
-private fun subtitle(entries: List<News.Entry>, since: String?): String = when {
-    since == null -> tr("What changed in each version, the newest first.", "O que mudou em cada versão, da mais nova para a mais antiga.")
-    entries.size == 1 -> tr("Ciranda is now on version ${News.current}.", "O Ciranda agora está na versão ${News.current}.")
-    else -> tr(
-        "Ciranda is now on version ${News.current}. Here is what changed since $since, the newest first.",
-        "O Ciranda agora está na versão ${News.current}. Veja o que mudou desde a $since, da mais nova para a mais antiga.",
-    )
-}
+private fun subtitle(since: String?): String? = since?.let { tr("From $it to ${News.current}", "Da $it para a ${News.current}") }
 
 @Composable
 private fun Release(e: News.Entry) {
@@ -114,12 +102,12 @@ private fun Release(e: News.Entry) {
             if (e.version == News.current) {
                 Spacer(Modifier.width(8.dp))
                 Text(
-                    tr("This version", "Esta versão"), color = p.accent, fontSize = 12.sp, fontWeight = FontWeight.Medium,
-                    modifier = Modifier.border(1.dp, p.accent.copy(alpha = 0.55f), CircleShape).padding(horizontal = 8.dp, vertical = 1.dp),
+                    tr("This version", "Esta versão"), color = p.accentText, fontSize = 12.sp, fontWeight = FontWeight.Medium,
+                    modifier = Modifier.dashedPill(p.accentText.copy(alpha = 0.55f)).padding(horizontal = 9.dp, vertical = 1.dp),
                 )
             }
             Spacer(Modifier.weight(1f))
-            Text(date, style = MaterialTheme.typography.labelSmall, color = p.muted)
+            Text(date, style = MaterialTheme.typography.labelSmall, color = p.faint)
         }
         for (kind in News.Kind.entries) {
             val notes = e.notes.filter { it.kind == kind }
@@ -129,10 +117,7 @@ private fun Release(e: News.Entry) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Icon(icon, null, Modifier.size(15.dp), tint = color)
                     Spacer(Modifier.width(6.dp))
-                    Text(
-                        label(kind).uppercase(), color = p.muted, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 0.6.sp,
-                        modifier = Modifier.semantics { heading() },
-                    )
+                    Label(label(kind), heading = true)
                 }
                 for (n in notes) {
                     Row {
@@ -146,6 +131,15 @@ private fun Release(e: News.Entry) {
     }
 }
 
+/** The dashed outline of the desktop's tags. */
+private fun Modifier.dashedPill(color: Color): Modifier = drawBehind {
+    val w = 1.dp.toPx()
+    drawRoundRect(
+        color, Offset(w / 2, w / 2), Size(size.width - w, size.height - w), CornerRadius(size.height / 2),
+        Stroke(w, pathEffect = PathEffect.dashPathEffect(floatArrayOf(3.dp.toPx(), 2.5.dp.toPx()))),
+    )
+}
+
 private fun label(kind: News.Kind): String = when (kind) {
     News.Kind.New -> tr("New", "Novo")
     News.Kind.Better -> tr("Improved", "Melhorias")
@@ -156,8 +150,8 @@ private fun label(kind: News.Kind): String = when (kind) {
 private fun look(kind: News.Kind): Pair<ImageVector, Color> {
     val p = LocalPalette.current
     return when (kind) {
-        News.Kind.New -> Icons.Filled.AutoAwesome to p.accent
-        News.Kind.Better -> Icons.Filled.KeyboardArrowUp to p.muted
-        News.Kind.Fixed -> Icons.Filled.Check to p.success
+        News.Kind.New -> Glyph.Sparkles to p.accentText
+        News.Kind.Better -> Glyph.ChevronUp to p.muted
+        News.Kind.Fixed -> Glyph.Check to p.success
     }
 }

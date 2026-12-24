@@ -14,6 +14,7 @@ use std::path::PathBuf;
 use std::sync::{Arc, OnceLock};
 
 pub mod private;
+mod reads;
 
 /// Messages per page of history, as the server pages them.
 const PAGE: usize = 50;
@@ -208,8 +209,12 @@ pub struct Session {
     pub viewing: Option<ChannelId>,
     pub unread: HashSet<ChannelId>,
     pub mentioned: HashMap<ChannelId, u32>,
-    /// The channel last open on this server, opened once the channels arrive.
-    pub last_channel: Option<ChannelId>,
+    /// How far each text channel was read, and its last message (`reads`).
+    read: HashMap<ChannelId, MessageId>,
+    reads_moved: bool,
+    latest: HashMap<ChannelId, reads::Latest>,
+    /// A channel a notification asked for, opened once the channels arrive.
+    pub wanted: Option<ChannelId>,
     /// Its socket put down while the app is away (`Session::park`).
     pub parked: bool,
     /// The private conversations, and this account's key for them.
@@ -250,13 +255,17 @@ impl Session {
             viewing: None,
             unread: HashSet::new(),
             mentioned: HashMap::new(),
-            last_channel: None,
+            read: HashMap::new(),
+            reads_moved: false,
+            latest: HashMap::new(),
+            wanted: None,
             parked: false,
             private,
             calls: HashMap::new(),
             call_rosters: HashMap::new(),
             call_outcomes: HashMap::new(),
         };
+        s.load_reads();
         s.connect(handle);
         s.refresh_lists(handle);
         s
@@ -401,6 +410,7 @@ impl Session {
             "unlocked": self.unlocked,
             "unread": self.unread,
             "mentioned": mentioned,
+            "latest": self.latest_state(),
             "openChannel": self.open_channel,
             "maxFileBytes": self.server_info.as_ref().and_then(|i| i.max_file_bytes),
             "emojis": self.emojis,
@@ -439,9 +449,7 @@ impl Session {
 
     pub fn open(&mut self, id: ChannelId, handle: &Handle) {
         self.open_channel = Some(id);
-        self.viewing = Some(id);
-        self.mentioned.remove(&id);
-        self.unread.remove(&id);
+        self.view(id);
         self.recent.retain(|c| *c != id);
         self.recent.push(id);
         if self.recent.len() > KEEP_LOGS {
@@ -454,6 +462,19 @@ impl Session {
         }
     }
 
+    /// The channel is on screen: all of it is read.
+    pub fn view(&mut self, id: ChannelId) {
+        self.viewing = Some(id);
+        self.read_all(id);
+    }
+
+    /// Back to the list of channels: from here on, what arrives is new again.
+    pub fn close(&mut self) {
+        self.open_channel = None;
+        self.viewing = None;
+        self.save_reads();
+    }
+
     fn fetch_latest(&mut self, id: ChannelId, handle: &Handle) {
         let log = self.chats.entry(id).or_insert_with(ChatLog::fresh);
         log.fetching = true;
@@ -463,13 +484,16 @@ impl Session {
         crate::core::runtime().spawn(async move {
             let got = api.messages(id, None).await;
             h.update(move |e| {
-                let Some(log) = e.session.as_mut().and_then(|s| s.chats.get_mut(&id)) else {
-                    return;
-                };
+                let Some(s) = e.session.as_mut() else { return };
+                if let Ok(page) = &got {
+                    s.note_page(id, &page.messages);
+                }
+                let Some(log) = s.chats.get_mut(&id) else { return };
                 match got {
                     Ok(page) => log.land(page),
                     Err(err) => log.fetch_failed(err.message),
                 }
+                e.mark();
                 e.mark_chat();
             });
         });
@@ -707,7 +731,6 @@ impl Engine {
         match ev {
             realtime::Event::Up(snap) => {
                 let was_down = s.link == Link::Reconnecting && s.ever_up;
-                let first = !s.ever_up;
                 let calls_before = s.calls.clone();
                 if let Some(mut snap) = snap {
                     // Only a socket's hello has the calls: the REST snapshot never does.
@@ -718,17 +741,14 @@ impl Engine {
                 }
                 s.link = Link::Up;
                 s.ever_up = true;
-                if first && s.open_channel.is_none() {
-                    let text = |c: &&Channel| c.kind == ChannelKind::Text;
-                    let pick = s
-                        .last_channel
-                        .and_then(|id| s.channel(id).filter(text).map(|c| c.id))
-                        .or_else(|| s.channels.iter().find(text).map(|c| c.id));
-                    if let Some(id) = pick {
-                        s.open(id, &self.handle);
-                        self.mark_chat();
-                    }
+                if let Some(id) = s.wanted.take()
+                    && s.channel(id).is_some_and(|c| c.kind == ChannelKind::Text)
+                {
+                    s.open(id, &self.handle);
+                    self.mark_chat();
                 }
+                let s = self.session.as_mut().expect("checked above");
+                s.catch_up_channels(&self.handle);
                 // Every time: a background socket hears no `keys:changed`, so a key changed meanwhile is
                 // learned this way.
                 let s = self.session.as_mut().expect("checked above");
@@ -808,13 +828,7 @@ impl Engine {
                 if let Ok(m) = serde_json::from_value::<Message>(parse("message")) {
                     let mine = m.user_id == Some(s.me.id);
                     let for_me = m.mentions.contains(&s.me.id) || m.mentions_everyone;
-                    let away = s.viewing != Some(m.channel_id);
-                    if !mine && away {
-                        s.unread.insert(m.channel_id);
-                    }
-                    if for_me && !mine && away {
-                        *s.mentioned.entry(m.channel_id).or_default() += 1;
-                    }
+                    s.note_message(&m);
                     // On screen, the channel's badge says it; away, a notification.
                     if for_me && !mine && !self.visible && self.notify {
                         let channel = s.channel(m.channel_id).map(|c| c.name.clone()).unwrap_or_default();
@@ -837,22 +851,25 @@ impl Engine {
                 }
             }
             "message:updated" => {
-                if let Ok(m) = serde_json::from_value::<Message>(parse("message"))
-                    && let Some(log) = s.chats.get_mut(&m.channel_id)
-                {
+                let Ok(m) = serde_json::from_value::<Message>(parse("message")) else {
+                    return false;
+                };
+                let row = s.note_updated(&m);
+                if let Some(log) = s.chats.get_mut(&m.channel_id) {
                     log.push(LogOp::Updated(m));
                     self.mark_chat();
                 }
-                return false;
+                return row;
             }
             "message:deleted" => {
                 let id = v.get("id").and_then(Value::as_i64).unwrap_or(-1);
                 let ch = v.get("channelId").and_then(Value::as_i64).unwrap_or(-1);
+                let row = s.note_deleted(ch, id, &self.handle);
                 if let Some(log) = s.chats.get_mut(&ch) {
                     log.push(LogOp::Deleted(id));
                     self.mark_chat();
                 }
-                return false;
+                return row;
             }
             "message:reactions" => {
                 let id = v.get("id").and_then(Value::as_i64).unwrap_or(-1);

@@ -6,193 +6,109 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.Chat
-import androidx.compose.material.icons.automirrored.filled.VolumeUp
-import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.Dns
-import androidx.compose.material.icons.filled.Headset
-import androidx.compose.material.icons.filled.Lock
-import androidx.compose.material.icons.filled.People
-import androidx.compose.material.icons.filled.PersonAdd
-import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material.icons.filled.SwapHoriz
-import androidx.compose.material.icons.filled.Tag
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
-import androidx.compose.material3.Button
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.ciranda.android.Channel
+import app.ciranda.android.Conversation
 import app.ciranda.android.Engine
+import app.ciranda.android.KeyState
 import app.ciranda.android.Role as UserRole
 import app.ciranda.android.SavedServer
 import app.ciranda.android.SessionState
 import app.ciranda.android.User
 import app.ciranda.android.VoiceState
 
-/** What the bar at the bottom opens; the chat is what is under it all. */
-enum class Tab { Channels, People, Voice, Settings }
+/** The three places of the app; a chat opens over them. */
+enum class Tab { Channels, People, Settings }
 
-/**
- * The bar under the chat: the server (its picture, with the menu to switch above it), the
- * channels, the people, the voice and the settings, as shopping apps lay theirs out.
- */
 @Composable
-fun BottomBar(
-    s: SessionState,
-    saved: List<SavedServer>,
-    open: Tab?,
-    inVoice: Boolean,
-    unreadPeople: Int,
-    onTab: (Tab) -> Unit,
-    onSwitch: (SavedServer?) -> Unit,
-) {
+fun BottomBar(s: SessionState, tab: Tab, onTab: (Tab) -> Unit) {
     val p = LocalPalette.current
     val mentions = s.mentioned.values.sum()
     val unread = s.unread.any { id -> s.channel(id)?.voice == false }
-    Row(
-        Modifier.fillMaxWidth().background(p.surface).topBorder(p.border).navigationBarsPadding().height(64.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        ServerItem(s, saved, onSwitch)
-        BarItem(Icons.Filled.Tag, tr("Channels", "Canais"), open == Tab.Channels, onClick = { onTab(Tab.Channels) }) {
+    Row(Modifier.fillMaxWidth().navigationBarsPadding().height(66.dp), verticalAlignment = Alignment.CenterVertically) {
+        BarItem(Glyph.Hash, tr("Channels", "Canais"), tab == Tab.Channels, onClick = { onTab(Tab.Channels) }) {
             when {
-                mentions > 0 -> Badge(containerColor = p.danger) { Text(if (mentions > 99) "99+" else "$mentions") }
+                mentions > 0 -> Badge(containerColor = p.danger, contentColor = onFill(p.danger)) { Text(count(mentions)) }
                 unread -> Badge(containerColor = p.accent)
             }
         }
-        BarItem(Icons.Filled.People, tr("People", "Pessoas"), open == Tab.People, onClick = { onTab(Tab.People) }) {
-            if (unreadPeople > 0) Badge(containerColor = p.danger) { Text(if (unreadPeople > 99) "99+" else "$unreadPeople") }
+        BarItem(Glyph.Users, tr("People", "Pessoas"), tab == Tab.People, onClick = { onTab(Tab.People) }) {
+            if (s.private.unread > 0) Badge(containerColor = p.danger, contentColor = onFill(p.danger)) { Text(count(s.private.unread)) }
         }
-        BarItem(
-            if (inVoice) Icons.Filled.Headset else Icons.AutoMirrored.Filled.VolumeUp,
-            tr("Voice", "Voz"), open == Tab.Voice, tint = if (inVoice) p.success else null, onClick = { onTab(Tab.Voice) },
-        ) {
-            if (inVoice) Badge(containerColor = p.success)
-        }
-        BarItem(Icons.Filled.Settings, tr("Settings", "Ajustes"), open == Tab.Settings, onClick = { onTab(Tab.Settings) })
+        BarItem(Glyph.Settings, tr("Settings", "Ajustes"), tab == Tab.Settings, onClick = { onTab(Tab.Settings) })
     }
 }
 
+private fun count(n: Int) = if (n > 99) "99+" else "$n"
+
 @Composable
-private fun RowScope.BarItem(
-    icon: ImageVector,
-    label: String,
-    selected: Boolean,
-    tint: Color? = null,
-    onClick: () -> Unit,
-    badge: (@Composable () -> Unit)? = null,
-) {
+private fun RowScope.BarItem(icon: ImageVector, label: String, selected: Boolean, onClick: () -> Unit, badge: @Composable () -> Unit = {}) {
     val p = LocalPalette.current
-    val color = tint ?: if (selected) p.accent else p.muted
     Column(
-        Modifier.weight(1f).fillMaxHeight().clickable(role = Role.Tab, onClick = onClick).semantics { this.selected = selected },
+        Modifier.weight(1f).fillMaxHeight().clip(Radius.Card).clickable(role = Role.Tab, onClick = onClick).semantics { this.selected = selected },
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {
-        if (badge != null) {
-            BadgedBox(badge = { badge() }) { Icon(icon, null, tint = color, modifier = Modifier.size(24.dp)) }
-        } else {
-            Icon(icon, null, tint = color, modifier = Modifier.size(24.dp))
+        Box(
+            Modifier.size(56.dp, 32.dp).clip(Radius.Icon).background(if (selected) p.accentSoft else Color.Transparent),
+            contentAlignment = Alignment.Center,
+        ) {
+            // Wider than the icon, for the badge to sit beside it.
+            BadgedBox(badge = { badge() }) {
+                Box(Modifier.width(40.dp), contentAlignment = Alignment.Center) { Icon(icon, null, tint = if (selected) p.accentText else p.muted, modifier = Modifier.size(21.dp)) }
+            }
         }
         Spacer(Modifier.height(3.dp))
-        Text(label, color = if (selected) p.text else p.muted, fontSize = 11.sp, maxLines = 1, fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal)
-    }
-}
-
-/** The server's own picture in the bar; a tap opens, above it, the servers to switch to. */
-@Composable
-private fun RowScope.ServerItem(s: SessionState, saved: List<SavedServer>, onSwitch: (SavedServer?) -> Unit) {
-    val p = LocalPalette.current
-    var menu by remember { mutableStateOf(false) }
-    // The others signed in to: this one is already on screen.
-    val others = remember(saved, s.url, s.me.nickname) {
-        saved.filter { it.signedIn && !(it.username == s.me.nickname && sameServer(it.url, s.url)) }
-    }
-    Box(Modifier.weight(1f).fillMaxHeight()) {
-        Column(
-            Modifier.fillMaxWidth().fillMaxHeight().clickable(role = Role.Button, onClickLabel = tr("Switch server", "Trocar de servidor")) { menu = true },
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.Center,
-        ) {
-            Avatar(s.name, s.icon, size = 26.dp, kind = "server", modifier = Modifier.clip(RoundedCornerShape(8.dp)))
-            Spacer(Modifier.height(3.dp))
-            Text(s.name, color = p.muted, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(horizontal = 4.dp))
-        }
-        DropdownMenu(menu, { menu = false }, containerColor = p.surface) {
-            Row(Modifier.padding(horizontal = 16.dp, vertical = 8.dp).width(260.dp), verticalAlignment = Alignment.CenterVertically) {
-                Avatar(s.name, s.icon, size = 36.dp, kind = "server")
-                Spacer(Modifier.width(12.dp))
-                Column(Modifier.weight(1f)) {
-                    Text(s.name, color = p.text, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text(
-                        if (s.up) tr("${s.online.size} online", "${s.online.size} online") else tr("Reconnecting…", "Reconectando…"),
-                        color = if (s.up) p.muted else p.warning, style = MaterialTheme.typography.labelSmall,
-                    )
-                }
-                Icon(Icons.Filled.Check, tr("On screen", "Na tela"), tint = p.accent, modifier = Modifier.size(20.dp))
-            }
-            HorizontalDivider(color = p.border)
-            for (o in others) {
-                DropdownMenuItem(
-                    { Column { Text(o.name.ifEmpty { o.host }, maxLines = 1); Text("${o.username} · ${o.host}", color = p.muted, style = MaterialTheme.typography.labelSmall, maxLines = 1) } },
-                    { menu = false; onSwitch(o) },
-                    leadingIcon = { Icon(Icons.Filled.Dns, null, tint = p.accent) },
-                )
-            }
-            DropdownMenuItem({ Text(tr("Another server", "Outro servidor")) }, { menu = false; onSwitch(null) }, leadingIcon = { Icon(Icons.Filled.SwapHoriz, null) })
-            HorizontalDivider(color = p.border)
-            DropdownMenuItem(
-                { Text(tr("Invite friends", "Convidar amigos")) },
-                { menu = false; Engine.send("shareInvite") },
-                leadingIcon = { Icon(Icons.Filled.PersonAdd, null, tint = p.accent) },
-            )
-        }
+        Text(label, color = if (selected) p.text else p.muted, style = MaterialTheme.typography.labelSmall, maxLines = 1, fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium)
     }
 }
 
@@ -207,244 +123,289 @@ fun SessionState.roomOf(userId: Long): Channel? =
     rosters.entries.firstOrNull { (_, r) -> r.any { it.userId == userId } }?.key?.let { channel(it) }
 
 @Composable
-fun SheetTitle(text: String, detail: String? = null) {
+fun GroupLabel(text: String) {
+    Label(text, Modifier.padding(start = 16.dp, top = 16.dp, bottom = 6.dp), heading = true)
+}
+
+/** The servers signed in to, one tap from each other, and the way to invite people to this one. */
+@Composable
+fun ServerSheet(s: SessionState, saved: List<SavedServer>, onSwitch: (SavedServer?) -> Unit, onInvite: () -> Unit) {
     val p = LocalPalette.current
-    Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(bottom = 8.dp)) {
-        Text(text, style = MaterialTheme.typography.titleLarge, color = p.text, modifier = Modifier.semantics { heading() })
-        detail?.let { Text(it, color = p.muted, style = MaterialTheme.typography.bodySmall) }
+    val others = remember(saved, s.url, s.me.nickname) {
+        saved.filter { it.signedIn && !(it.username == s.me.nickname && sameServer(it.url, s.url)) }
+    }
+    Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(bottom = 16.dp)) {
+        SheetRow({ ServerTile(s.name, s.icon, 42.dp, on = true) }, s.name, "@${s.me.nickname}", onClick = null) {
+            Icon(Glyph.Check, tr("On screen", "Na tela"), Modifier.size(20.dp), tint = p.accentText)
+        }
+        for (o in others) {
+            val name = o.name.ifEmpty { o.host }
+            SheetRow({ ServerTile(name, null, 42.dp, on = false) }, name, "@${o.username}", onClick = { onSwitch(o) })
+        }
+        HorizontalDivider(Modifier.padding(vertical = 8.dp), color = p.border)
+        SheetRow({ IconTile(Glyph.UserPlus, 42.dp) }, tr("Invite friends", "Convidar amigos"), null, onClick = onInvite)
+        SheetRow({ IconTile(Glyph.Plus, 42.dp) }, tr("Add a server", "Adicionar servidor"), null, onClick = { onSwitch(null) })
     }
 }
 
-/** A person in a list: their picture (with a dot when online), name, and a line under it. */
+
+
 @Composable
-fun PersonRow(u: User, online: Boolean, detail: String?, onClick: () -> Unit, trailing: (@Composable () -> Unit)? = null) {
+private fun SheetRow(leading: @Composable () -> Unit, title: String, detail: String?, onClick: (() -> Unit)?, trailing: @Composable () -> Unit = {}) {
     val p = LocalPalette.current
     Row(
-        Modifier.fillMaxWidth().clickable(role = Role.Button, onClickLabel = tr("Open profile", "Abrir perfil"), onClick = onClick)
-            .heightIn(min = 56.dp).padding(horizontal = 20.dp, vertical = 6.dp),
+        Modifier.listRow().then(if (onClick != null) Modifier.clickable(role = Role.Button, onClick = onClick) else Modifier)
+            .heightIn(min = 58.dp).padding(horizontal = 14.dp, vertical = 7.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Box {
-            Avatar(u.name, u.avatarHash, size = 40.dp)
-            if (online) {
-                Box(Modifier.align(Alignment.BottomEnd).size(13.dp).clip(CircleShape).background(p.surface).padding(2.dp).clip(CircleShape).background(p.success))
-            }
+        leading()
+        Spacer(Modifier.width(14.dp))
+        Column(Modifier.weight(1f)) {
+            Text(title, color = p.text, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            detail?.let { Text(it, color = p.muted, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis) }
         }
+        trailing()
+    }
+}
+
+/** Someone's picture, with a dot when they are online: the accent while in a voice channel. */
+@Composable
+fun PersonAvatar(name: String, hash: String?, online: Boolean, size: Dp, dot: Dp = 14.dp, inVoice: Boolean = false, behind: Color = LocalPalette.current.surface) {
+    val p = LocalPalette.current
+    Box {
+        Avatar(name, hash, size = size)
+        if (online) {
+            Box(
+                Modifier.align(Alignment.BottomEnd).offset(2.dp, 2.dp).size(dot).clip(CircleShape).background(behind).padding(dot / 6)
+                    .clip(CircleShape).background(if (inVoice) p.accent else p.success),
+            )
+        }
+    }
+}
+
+@Composable
+fun PersonRow(u: User, online: Boolean, detail: String?, onClick: () -> Unit, inVoice: Boolean = false, trailing: @Composable () -> Unit = {}) {
+    val p = LocalPalette.current
+    Row(
+        Modifier.listRow().clickable(role = Role.Button, onClickLabel = tr("Open profile", "Abrir perfil"), onClick = onClick)
+            .heightIn(min = 54.dp).padding(horizontal = 10.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(Modifier.alpha(if (online) 1f else 0.55f)) { PersonAvatar(u.name, u.avatarHash, online, 38.dp, inVoice = inVoice) }
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
-            Text(u.name, color = if (online) p.text else p.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            detail?.let { Text(it, color = p.muted, style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    u.name, color = if (online) p.text else p.muted, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false),
+                )
+                RoleMark(u.role)
+            }
+            detail?.let { Text(it, color = p.faint, style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis) }
         }
-        trailing?.invoke()
+        trailing()
     }
 }
 
-/** Everyone on the server, those online first; above them, the private conversations. */
+/** The account's name, when the one shown is another. */
+private fun User.handle(): String? = if (name.equals(nickname, ignoreCase = true)) null else "@$nickname"
+
+/** From how many people on the server a search is worth its room. */
+private const val SEARCH_FROM = 10
+
+/** Everyone, each once: those you talk to in private first, then who is online, then the rest. */
 @Composable
-fun PeopleSheet(s: SessionState, conversations: @Composable () -> Unit, onProfile: (Long) -> Unit) {
-    val (online, offline) = remember(s.users, s.online) {
-        s.users.values.sortedBy { it.name.lowercase() }.partition { it.id in s.online }
+fun PeopleTab(privates: Privates, s: SessionState, list: LazyListState, onProfile: (Long) -> Unit) {
+    val p = LocalPalette.current
+    var query by rememberSaveable { mutableStateOf("") }
+    val q = query.trim().lowercase()
+    fun matches(u: User?) = q.isEmpty() || u != null && (q in u.name.lowercase() || q in u.nickname.lowercase())
+    val conversations = remember(s.private.conversations, s.users, q) { s.private.conversations.filter { matches(s.user(it.peer)) } }
+    val (online, offline) = remember(s.users, s.online, s.private.conversations, q) {
+        val talking = s.private.conversations.mapTo(HashSet()) { it.peer }
+        s.users.values.filter { it.id != s.me.id && it.id !in talking && matches(it) }.sortedBy { it.name.lowercase() }.partition { it.id in s.online }
     }
-    LazyColumn(Modifier.fillMaxWidth()) {
-        item(key = "title") { SheetTitle(tr("People", "Pessoas")) }
-        item(key = "conversations") { conversations() }
-        item(key = "online") { GroupLabel(tr("Online — ${online.size}", "Online — ${online.size}")) }
-        items(online, key = { "on${it.id}" }) { u ->
-            val room = s.roomOf(u.id)
-            PersonRow(u, true, room?.let { tr("In ${it.name}", "Em ${it.name}") } ?: "@${u.nickname}", { onProfile(u.id) })
+    LazyColumn(Modifier.fillMaxSize(), state = list, contentPadding = PaddingValues(bottom = 24.dp)) {
+        if (s.users.size > SEARCH_FROM) item(key = "search") { SearchField(query) { query = it } }
+        item(key = "keys") { PrivateNotice(privates, s) }
+        if (conversations.isNotEmpty()) {
+            item(key = "conversations") { GroupLabel(tr("Conversations", "Conversas")) }
+            items(conversations, key = { "c${it.id}" }, contentType = { "conversation" }) { c -> ConversationRow(c, s) { privates.openConversation(c.id) } }
+        }
+        if (online.isNotEmpty()) {
+            item(key = "online") { GroupLabel(tr("Online", "Online")) }
+            items(online, key = { "p${it.id}" }, contentType = { "person" }) { u ->
+                val room = s.roomOf(u.id)
+                PersonRow(u, true, room?.let { tr("In ${it.name}", "Em ${it.name}") } ?: u.handle(), { onProfile(u.id) }, inVoice = room != null)
+            }
         }
         if (offline.isNotEmpty()) {
-            item(key = "offline") { GroupLabel(tr("Offline — ${offline.size}", "Offline — ${offline.size}")) }
-            items(offline, key = { "off${it.id}" }) { u -> PersonRow(u, false, "@${u.nickname}", { onProfile(u.id) }) }
+            item(key = "offline") { GroupLabel(tr("Offline", "Offline")) }
+            items(offline, key = { "p${it.id}" }, contentType = { "person" }) { u -> PersonRow(u, false, u.handle(), { onProfile(u.id) }) }
         }
-        item(key = "end") { Spacer(Modifier.height(24.dp).navigationBarsPadding()) }
+        if (q.isNotEmpty() && conversations.isEmpty() && online.isEmpty() && offline.isEmpty()) {
+            item(key = "none") { Text(tr("Nobody found.", "Ninguém encontrado."), color = p.muted, modifier = Modifier.padding(20.dp)) }
+        }
     }
 }
 
 @Composable
-fun GroupLabel(text: String) {
+private fun SearchField(query: String, onQuery: (String) -> Unit) {
     val p = LocalPalette.current
-    Text(
-        text.uppercase(), style = MaterialTheme.typography.labelSmall, color = p.muted, fontWeight = FontWeight.SemiBold,
-        modifier = Modifier.padding(start = 20.dp, top = 16.dp, bottom = 4.dp).semantics { heading() },
+    Field(
+        query, onQuery, null, Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, top = 12.dp),
+        placeholder = tr("Find someone", "Buscar pessoa"),
+        leading = { Icon(Glyph.Search, null, Modifier.size(19.dp), tint = p.faint) },
+        trailing = if (query.isEmpty()) null else ({ IconButton({ onQuery("") }) { Icon(Glyph.Close, tr("Clear", "Limpar"), Modifier.size(19.dp), tint = p.muted) } }),
     )
 }
 
-/** The voice channels with who is in each, for when you are in none: a tap shows the room first. */
 @Composable
-fun VoiceRooms(s: SessionState, onRoom: (Channel) -> Unit, onProfile: (Long) -> Unit) {
+private fun ConversationRow(c: Conversation, s: SessionState, onOpen: () -> Unit) {
+    val u = s.user(c.peer)
+    val name = u?.name ?: tr("Someone", "Alguém")
+    ChatRow(
+        leading = { PersonAvatar(name, u?.avatarHash, c.peer in s.online, 42.dp, inVoice = s.roomOf(c.peer) != null) },
+        title = name, preview = c.preview, at = c.lastAt, bold = c.unread > 0,
+        badge = { if (c.unread > 0) CountBadge(c.unread) }, onOpen = onOpen,
+    )
+}
+
+/** A chat in a list, private or a channel's: its name, the last thing said, when, and what is new. */
+@Composable
+fun ChatRow(leading: @Composable () -> Unit, title: String, preview: String, at: Long, bold: Boolean, badge: @Composable () -> Unit, onOpen: () -> Unit) {
     val p = LocalPalette.current
-    val rooms = remember(s.channels) { s.channels.filter { it.voice }.sortedBy { it.position } }
-    Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
-        SheetTitle(tr("Voice", "Voz"), tr("You're not in a voice channel.", "Você não está em nenhuma sala de voz."))
-        if (rooms.isEmpty()) {
-            Text(tr("This server has no voice channels.", "Este servidor não tem salas de voz."), color = p.muted, modifier = Modifier.padding(20.dp))
-        }
-        for (c in rooms) {
-            val roster = s.rosters[c.id].orEmpty()
-            Column(
-                Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp).clip(RoundedCornerShape(12.dp)).background(p.raised)
-                    .clickable(role = Role.Button, onClickLabel = tr("See the room", "Ver a sala")) { onRoom(c) }.padding(12.dp),
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.AutoMirrored.Filled.VolumeUp, null, tint = p.muted, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(8.dp))
-                    Text(c.name, color = p.text, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    if (c.locked) Icon(Icons.Filled.Lock, tr("Has a password", "Tem senha"), tint = p.muted, modifier = Modifier.size(14.dp))
-                    Spacer(Modifier.width(8.dp))
-                    Text(if (roster.isEmpty()) tr("empty", "vazia") else "${roster.size}", color = p.muted, style = MaterialTheme.typography.labelSmall)
-                }
-                if (roster.isNotEmpty()) {
-                    Spacer(Modifier.height(8.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy((-6).dp)) {
-                        for (m in roster.take(8)) {
-                            val u = s.user(m.userId)
-                            Avatar(
-                                u?.name ?: m.nickname, u?.avatarHash, size = 28.dp,
-                                modifier = Modifier.border(2.dp, p.raised, CircleShape).clip(CircleShape).clickable { onProfile(m.userId) },
-                            )
-                        }
-                        if (roster.size > 8) Text("+${roster.size - 8}", color = p.muted, style = MaterialTheme.typography.labelSmall, modifier = Modifier.padding(start = 12.dp).align(Alignment.CenterVertically))
-                    }
-                }
+    Row(
+        Modifier.listRow().clickable(role = Role.Button, onClick = onOpen).heightIn(min = 54.dp).padding(horizontal = 10.dp, vertical = 7.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        leading()
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Text(
+                title, color = if (bold) p.text else p.muted, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                fontWeight = if (bold) FontWeight.SemiBold else FontWeight.Medium,
+            )
+            if (preview.isNotEmpty()) {
+                Text(preview, color = if (bold) p.muted else p.faint, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
+        }
+        Spacer(Modifier.width(10.dp))
+        Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(5.dp)) {
+            if (at > 0) Text(remember(at) { shortTime(at) }, color = p.faint, style = MonoSmall, fontSize = 11.sp)
+            badge()
         }
     }
 }
 
 /** A voice channel, before going in: who is there, and the button that joins. */
 @Composable
-fun RoomSheet(c: Channel, s: SessionState, voice: State<VoiceState?>, onJoin: () -> Unit, onControls: () -> Unit, onProfile: (Long) -> Unit) {
+fun RoomSheet(c: Channel, s: SessionState, onJoin: () -> Unit, onProfile: (Long) -> Unit) {
     val p = LocalPalette.current
     val roster = s.rosters[c.id].orEmpty()
-    val here = voice.value?.channelId == c.id
-    Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
-        Row(Modifier.padding(horizontal = 20.dp), verticalAlignment = Alignment.CenterVertically) {
-            Icon(Icons.AutoMirrored.Filled.VolumeUp, null, tint = if (here) p.success else p.muted)
-            Spacer(Modifier.width(8.dp))
+    Column(Modifier.fillMaxWidth().padding(bottom = 24.dp)) {
+        Row(Modifier.padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+            Icon(Glyph.Volume, null, tint = if (roster.isEmpty()) p.faint else p.success)
+            Spacer(Modifier.width(10.dp))
             Text(c.name, style = MaterialTheme.typography.titleLarge, color = p.text, modifier = Modifier.weight(1f).semantics { heading() })
-            if (c.locked) Icon(Icons.Filled.Lock, tr("Has a password", "Tem senha"), tint = p.muted)
+            if (c.locked) Icon(Glyph.Lock, tr("Has a password", "Tem senha"), Modifier.size(18.dp), tint = p.faint)
         }
-        Text(
-            when {
-                here -> tr("You're in this room.", "Você está nesta sala.")
-                roster.isEmpty() -> tr("Nobody here yet.", "Ninguém aqui ainda.")
-                roster.size == 1 -> tr("1 person here", "1 pessoa aqui")
-                else -> tr("${roster.size} people here", "${roster.size} pessoas aqui")
-            },
-            color = p.muted, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp),
-        )
         Spacer(Modifier.height(8.dp))
-        for (m in roster) {
-            val u = s.user(m.userId) ?: User(m.userId, m.nickname, null, UserRole.Member, null)
-            PersonRow(u, true, if (m.userId == s.me.id) tr("you", "você") else "@${u.nickname}", { onProfile(m.userId) }) { MemberMarks(m) }
-        }
-        Spacer(Modifier.height(16.dp))
-        Box(Modifier.padding(horizontal = 20.dp)) {
-            if (here) {
-                OutlinedButton(onControls, Modifier.fillMaxWidth().height(50.dp), shape = RoundedCornerShape(12.dp)) { Text(tr("Voice controls", "Controles da voz")) }
-            } else {
-                Button(onJoin, Modifier.fillMaxWidth().height(50.dp), shape = RoundedCornerShape(12.dp)) {
-                    Icon(Icons.Filled.Headset, null)
-                    Spacer(Modifier.width(8.dp))
-                    Text(if (voice.value != null) tr("Switch to this room", "Mudar para esta sala") else tr("Join the room", "Entrar na sala"))
-                }
+        LazyColumn(Modifier.weight(1f, fill = false)) {
+            if (roster.isEmpty()) item { Text(tr("Nobody here", "Ninguém na sala"), color = p.muted, modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) }
+            items(roster, key = { it.userId }) { m ->
+                val u = s.user(m.userId) ?: User(m.userId, m.nickname, null, UserRole.Member, null)
+                PersonRow(u, true, null, { onProfile(m.userId) }, inVoice = true) { MemberMarks(m) }
             }
+        }
+        Button(onJoin, Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(top = 16.dp).height(50.dp)) {
+            Icon(Glyph.Headphones, null, Modifier.size(20.dp))
+            Spacer(Modifier.width(8.dp))
+            Text(tr("Join", "Entrar"))
         }
     }
 }
 
 /** Someone's profile: who they are, where they are, and what can be done with them. */
 @Composable
-fun ProfileSheet(
-    u: User,
-    s: SessionState,
-    voice: State<VoiceState?>,
-    canMessage: Boolean,
-    onMessage: () -> Unit,
-    onRoom: (Channel) -> Unit,
-) {
+fun ProfileSheet(u: User, s: SessionState, voice: State<VoiceState?>, canMessage: Boolean, onMessage: () -> Unit, onCall: (Long) -> Unit, onRoom: (Channel) -> Unit) {
     val p = LocalPalette.current
     val me = u.id == s.me.id
-    val online = u.id in s.online
     val room = s.roomOf(u.id)
     val v = voice.value
-    Column(
-        Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).padding(bottom = 28.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        Box {
-            Avatar(u.name, u.avatarHash, size = 96.dp)
-            if (online) {
-                Box(Modifier.align(Alignment.BottomEnd).padding(4.dp).size(22.dp).clip(CircleShape).background(p.surface).padding(3.dp).clip(CircleShape).background(p.success))
+    // A call needs their key, which a conversation already open with them has.
+    val conversation = s.private.conversations.firstOrNull { it.peer == u.id }?.id?.takeIf { s.private.state == KeyState.Ready && u.id !in s.private.blocked }
+    Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
+        // Their colour across the top, with the picture over its edge, as the desktop's card has it.
+        Box(Modifier.fillMaxWidth()) {
+            Box(Modifier.fillMaxWidth().height(92.dp).background(nameColor(u.name).copy(alpha = 0.55f)), contentAlignment = Alignment.TopCenter) {
+                SheetHandle(Color.White.copy(alpha = 0.6f))
+            }
+            Box(Modifier.padding(start = 20.dp, top = 48.dp).background(p.surface, CircleShape).padding(5.dp)) {
+                PersonAvatar(u.name, u.avatarHash, u.id in s.online, 84.dp, dot = 22.dp, inVoice = room != null)
             }
         }
-        Spacer(Modifier.height(12.dp))
-        Text(u.name, style = MaterialTheme.typography.headlineSmall, color = p.text, fontWeight = FontWeight.SemiBold)
-        Text("@${u.nickname}", color = p.muted)
-        Spacer(Modifier.height(10.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            when (u.role) {
-                UserRole.Owner -> Chip(tr("Owner", "Dono"), p.warning)
-                UserRole.Admin -> Chip(tr("Admin", "Admin"), p.accent)
-                UserRole.Member -> {}
-            }
-            Chip(if (online) tr("Online", "Online") else tr("Offline", "Offline"), if (online) p.success else p.muted)
-            if (me) Chip(tr("You", "Você"), p.muted)
-        }
-        if (room != null) {
-            Spacer(Modifier.height(16.dp))
-            Row(
-                Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(p.raised)
-                    .clickable(role = Role.Button, onClickLabel = tr("See the room", "Ver a sala")) { onRoom(room) }.padding(14.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Icon(Icons.AutoMirrored.Filled.VolumeUp, null, tint = p.success)
-                Spacer(Modifier.width(10.dp))
-                Column(Modifier.weight(1f)) {
-                    Text(tr("In a voice channel", "Numa sala de voz"), color = p.muted, style = MaterialTheme.typography.labelSmall)
-                    Text(room.name, color = p.text)
-                }
-            }
-        }
-        if (!me && canMessage) {
-            Spacer(Modifier.height(16.dp))
-            Button(onMessage, Modifier.fillMaxWidth().height(50.dp), shape = RoundedCornerShape(12.dp)) {
-                Icon(Icons.AutoMirrored.Filled.Chat, null)
-                Spacer(Modifier.width(8.dp))
-                Text(tr("Send a message", "Mandar mensagem"))
-            }
-        }
-        // In your call, a channel's or a private one: how loud you hear them, as in the call's own sheet.
-        if (!me && v != null && ((room != null && room.id == v.channelId) || v.peer == u.id)) {
-            val vol = v.volumes[u.id] ?: 1f
-            var drag by remember(u.id) { mutableStateOf<Float?>(null) }
-            val said = tr("Volume of ${u.name}", "Volume de ${u.name}")
-            Spacer(Modifier.height(16.dp))
-            Column(Modifier.fillMaxWidth()) {
-                Row {
-                    Text(tr("Volume for you", "Volume para você"), color = p.text, modifier = Modifier.weight(1f))
-                    Text("${((drag ?: vol) * 100).toInt()}%", color = p.muted)
-                }
-                Slider(
-                    drag ?: vol, { drag = it },
-                    Modifier.semantics { contentDescription = said },
-                    valueRange = 0f..3.5f,
-                    onValueChangeFinished = {
-                        drag?.let { Engine.send("volume", "userId" to u.id, "gain" to it.toDouble()) }
-                        drag = null
-                    },
+        Column(Modifier.padding(horizontal = 20.dp).padding(top = 8.dp, bottom = 28.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    u.name, style = MaterialTheme.typography.headlineSmall, color = p.text, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false).semantics { heading() },
                 )
+                RoleMark(u.role, 18.dp)
+            }
+            Text("@${u.nickname}", color = p.muted, style = MaterialTheme.typography.bodyMedium)
+            if (room != null) {
+                Spacer(Modifier.height(14.dp))
+                Row(
+                    Modifier.fillMaxWidth().clip(Radius.Menu).background(p.layer).border(1.dp, p.border, Radius.Menu)
+                        .clickable(role = Role.Button, onClickLabel = tr("See the room", "Ver a sala")) { onRoom(room) }.padding(14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(Glyph.Volume, null, Modifier.size(20.dp), tint = p.success)
+                    Spacer(Modifier.width(10.dp))
+                    Text(tr("In ${room.name}", "Em ${room.name}"), color = p.text, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                    Icon(Glyph.ChevronRight, null, Modifier.size(18.dp), tint = p.faint)
+                }
+            }
+            if (!me && canMessage) {
+                Spacer(Modifier.height(14.dp))
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(onMessage, Modifier.weight(1f).height(50.dp)) {
+                        Icon(Glyph.Message, null, Modifier.size(19.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text(tr("Message", "Mensagem"))
+                    }
+                    if (conversation != null) {
+                        Button({ onCall(conversation) }, Modifier.weight(1f).height(50.dp), Kind.Standard) {
+                            Icon(Glyph.Phone, null, Modifier.size(19.dp))
+                            Spacer(Modifier.width(8.dp))
+                            Text(tr("Call", "Ligar"))
+                        }
+                    }
+                }
+            }
+            // In your call, a channel's or a private one: how loud you hear them.
+            if (!me && v != null && ((room != null && room.id == v.channelId) || v.peer == u.id)) {
+                val vol = v.volumes[u.id] ?: 1f
+                var drag by remember(u.id) { mutableStateOf<Float?>(null) }
+                val said = tr("Volume of ${u.name}", "Volume de ${u.name}")
+                Spacer(Modifier.height(16.dp))
+                Column(Modifier.fillMaxWidth()) {
+                    Row {
+                        Label(tr("Volume", "Volume"), Modifier.weight(1f))
+                        Text("${((drag ?: vol) * 100).toInt()}%", color = p.muted, style = MonoSmall)
+                    }
+                    Slider(
+                        drag ?: vol, { drag = it },
+                        Modifier.semantics { contentDescription = said },
+                        valueRange = 0f..3.5f, mark = 1f,
+                        onValueChangeFinished = {
+                            drag?.let { Engine.send("volume", "userId" to u.id, "gain" to it.toDouble()) }
+                            drag = null
+                        },
+                    )
+                }
             }
         }
     }
-}
-
-@Composable
-private fun Chip(text: String, color: Color) {
-    Text(
-        text, color = color, fontSize = 12.sp, fontWeight = FontWeight.Medium,
-        modifier = Modifier.border(1.dp, color.copy(alpha = 0.55f), CircleShape).padding(horizontal = 10.dp, vertical = 3.dp)
-            .clearAndSetSemantics { contentDescription = text },
-    )
 }

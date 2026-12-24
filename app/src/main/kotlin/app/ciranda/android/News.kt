@@ -16,6 +16,37 @@ import java.time.LocalDate
 object News {
     val ENTRIES: List<Entry> = listOf(
         Entry(
+            "0.6.0", "2026-12-24",
+            new(
+                "Three tabs, Channels, People and Settings, and each chat fills the screen: less tapping around to get where you want.",
+                "Três abas, Canais, Pessoas e Ajustes, e a conversa em tela cheia: menos toques para chegar aonde você quer.",
+            ),
+            new(
+                "Each channel shows its last message and what is new since you last looked, even if it came with the app closed. Voice channels show who is in them.",
+                "Cada canal mostra a última mensagem e o que chegou desde a sua última visita, mesmo com o app fechado. As salas de voz mostram quem está nelas.",
+            ),
+            new(
+                "The same look as on the computer: colors, icons, shapes and fonts. The System theme follows the phone's light or dark mode and, from Android 12 on, its accent color.",
+                "O mesmo visual do computador: cores, ícones, formas e letras. O tema Sistema acompanha o modo claro ou escuro do celular e, a partir do Android 12, a cor de destaque dele.",
+            ),
+            new(
+                "Eight more themes from the computer, from Midnight to Daylight, in Settings → Theme.",
+                "Mais oito temas do computador, de Meia-noite a Dia claro, em Ajustes → Tema.",
+            ),
+            better(
+                "During a call, a bar to mute and leave stays with you on every screen.",
+                "Durante uma chamada, uma barra para mutar e sair acompanha todas as telas.",
+            ),
+            better(
+                "Simpler settings: the technical ones are under Advanced, and explanations show when you tap the ⓘ.",
+                "Ajustes mais simples: o que é técnico fica em Avançado, e as explicações aparecem ao tocar no ⓘ.",
+            ),
+            better(
+                "What you were writing is still there when you come back to a chat, while the app is open.",
+                "O que você estava escrevendo continua lá ao voltar para a conversa, enquanto o app estiver aberto.",
+            ),
+        ),
+        Entry(
             "0.5.1", "2026-11-29",
             better(
                 "Voice does a little less work on the phone: the microphone's sound goes into the call without being copied first.",

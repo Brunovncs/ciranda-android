@@ -10,6 +10,7 @@ import android.os.Vibrator
 import android.os.VibratorManager
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -25,20 +26,10 @@ import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.Chat
-import androidx.compose.material.icons.filled.Call
-import androidx.compose.material.icons.filled.CallEnd
-import androidx.compose.material.icons.filled.Headset
-import androidx.compose.material.icons.filled.HeadsetOff
-import androidx.compose.material.icons.filled.Lock
-import androidx.compose.material.icons.filled.Mic
-import androidx.compose.material.icons.filled.MicOff
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -64,6 +55,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import app.ciranda.android.CallActivity
 import app.ciranda.android.Engine
 import app.ciranda.android.Ring
@@ -89,7 +81,7 @@ fun CallScreen(activity: CallActivity) {
             activity.finish()
         }
     }
-    Box(Modifier.fillMaxSize().background(p.bg).systemBarsPadding(), contentAlignment = Alignment.Center) {
+    Box(Modifier.fillMaxSize().glow().systemBarsPadding(), contentAlignment = Alignment.Center) {
         when {
             call != null -> InCall(activity, call)
             ring != null -> Incoming(activity, ring)
@@ -130,11 +122,11 @@ private fun Incoming(activity: CallActivity, ring: Ring) {
             CircularProgressIndicator()
         } else {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
-                CallButton(Icons.Filled.CallEnd, tr("Decline", "Recusar"), p.danger) {
+                CallButton(Glyph.HangUp, tr("Decline", "Recusar"), CallLook.End) {
                     haptic.performHapticFeedback(HapticFeedbackType.Confirm)
                     activity.decline()
                 }
-                CallButton(Icons.Filled.Call, tr("Answer", "Atender"), p.success) {
+                CallButton(Glyph.Phone, tr("Answer", "Atender"), CallLook.Answer) {
                     haptic.performHapticFeedback(HapticFeedbackType.Confirm)
                     activity.answer()
                 }
@@ -161,7 +153,7 @@ private fun InCall(activity: CallActivity, v: VoiceState) {
             Avatar(name, v.peerAvatar, size = 128.dp, speaking = speaking)
             if (them != null && (them.muted || them.deafened || them.forceMuted)) {
                 Box(
-                    Modifier.align(Alignment.BottomEnd).size(36.dp).clip(CircleShape).background(p.surface),
+                    Modifier.align(Alignment.BottomEnd).size(36.dp).clip(CircleShape).background(p.surface).border(1.dp, p.border, CircleShape),
                     contentAlignment = Alignment.Center,
                 ) { MemberMarks(them) }
             }
@@ -192,7 +184,7 @@ private fun InCall(activity: CallActivity, v: VoiceState) {
         Spacer(Modifier.weight(1.4f))
         v.conversationId?.let { id ->
             TextButton({ activity.openConversation(id) }) {
-                Icon(Icons.AutoMirrored.Filled.Chat, null)
+                Icon(Glyph.Message, null, Modifier.size(19.dp))
                 Spacer(Modifier.width(8.dp))
                 Text(tr("Open the conversation", "Abrir a conversa"))
             }
@@ -200,22 +192,22 @@ private fun InCall(activity: CallActivity, v: VoiceState) {
         }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
             CallButton(
-                if (v.muted) Icons.Filled.MicOff else Icons.Filled.Mic,
+                if (v.muted) Glyph.MicOff else Glyph.Mic,
                 if (v.muted) tr("Unmute", "Ativar microfone") else tr("Mute", "Mutar"),
-                if (v.muted) p.danger else p.raised,
+                if (v.muted) CallLook.Off else CallLook.Plain,
             ) {
                 haptic.performHapticFeedback(if (v.muted) HapticFeedbackType.ToggleOff else HapticFeedbackType.ToggleOn)
                 Engine.send("mute", "on" to !v.muted)
             }
             CallButton(
-                if (v.deafened) Icons.Filled.HeadsetOff else Icons.Filled.Headset,
+                if (v.deafened) Glyph.HeadphonesOff else Glyph.Headphones,
                 if (v.deafened) tr("Undeafen", "Voltar a ouvir") else tr("Deafen", "Ensurdecer"),
-                if (v.deafened) p.danger else p.raised,
+                if (v.deafened) CallLook.Off else CallLook.Plain,
             ) {
                 haptic.performHapticFeedback(if (v.deafened) HapticFeedbackType.ToggleOff else HapticFeedbackType.ToggleOn)
                 Engine.send("deafen", "on" to !v.deafened)
             }
-            CallButton(Icons.Filled.CallEnd, tr("Hang up", "Desligar"), p.danger) {
+            CallButton(Glyph.HangUp, tr("Hang up", "Desligar"), CallLook.End) {
                 haptic.performHapticFeedback(HapticFeedbackType.Confirm)
                 Engine.send("leave")
             }
@@ -237,9 +229,9 @@ private fun Ended(name: String?) {
 private fun Sealed() {
     val p = LocalPalette.current
     Row(verticalAlignment = Alignment.CenterVertically) {
-        Icon(Icons.Filled.Lock, null, tint = p.muted, modifier = Modifier.size(14.dp))
+        Icon(Glyph.Lock, null, tint = p.faint, modifier = Modifier.size(14.dp))
         Spacer(Modifier.width(6.dp))
-        Text(tr("End-to-end encrypted", "Criptografia de ponta a ponta"), color = p.muted, style = MaterialTheme.typography.labelMedium)
+        Text(tr("End-to-end encrypted", "Criptografia de ponta a ponta"), color = p.faint, style = MaterialTheme.typography.labelMedium)
     }
 }
 
@@ -260,20 +252,30 @@ private fun Timer(since: Long) {
     } else {
         "%d:%02d".format(secs / 60, secs % 60)
     }
-    Text(text, color = p.muted, style = MaterialTheme.typography.titleMedium)
+    Text(text, color = p.muted, style = MonoSmall, fontSize = 16.sp)
 }
 
+/** What a call's button is for: a control, one that is off, the way out, or the way in. */
+enum class CallLook { Plain, Off, End, Answer }
+
 @Composable
-private fun CallButton(icon: ImageVector, label: String, bg: Color, onClick: () -> Unit) {
+fun CallButton(icon: ImageVector, label: String, look: CallLook, onClick: () -> Unit) {
     val p = LocalPalette.current
-    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-        Box(
-            Modifier.size(68.dp).clip(CircleShape).background(bg).clickable(role = Role.Button, onClickLabel = label, onClick = onClick),
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(icon, label, tint = if (bg == p.raised) p.text else Color.White, modifier = Modifier.size(30.dp))
+    val (fill, edge, ink) = when (look) {
+        CallLook.Plain -> Triple(p.raised, p.strong, p.text)
+        CallLook.Off -> Triple(p.tint(p.quiet), p.quiet.copy(alpha = 0.4f), p.quiet)
+        CallLook.End -> Triple(p.danger, p.danger, Color.White)
+        CallLook.Answer -> Triple(p.success, p.success, onFill(p.success))
+    }
+    // The name under it answers to the thumb too.
+    Column(
+        Modifier.clip(Radius.Pane).clickable(role = Role.Button, onClick = onClick).padding(6.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Box(Modifier.size(64.dp).clip(Radius.Pane).background(fill).border(1.dp, edge, Radius.Pane), contentAlignment = Alignment.Center) {
+            Icon(icon, null, tint = ink, modifier = Modifier.size(26.dp))
         }
-        Spacer(Modifier.height(6.dp))
+        Spacer(Modifier.height(7.dp))
         Text(label, color = p.muted, style = MaterialTheme.typography.labelMedium)
     }
 }

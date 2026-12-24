@@ -9,6 +9,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -16,11 +17,14 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -42,35 +46,15 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.InlineTextContent
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.appendInlineContent
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.InsertDriveFile
-import androidx.compose.material.icons.automirrored.filled.Reply
-import androidx.compose.material.icons.automirrored.filled.Send
-import androidx.compose.material.icons.filled.AddCircle
-import androidx.compose.material.icons.filled.Call
-import androidx.compose.material.icons.filled.Lock
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.ContentCopy
-import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.Download
-import androidx.compose.material.icons.filled.Edit
-import androidx.compose.material.icons.filled.Share
-import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
-import androidx.compose.material3.TextField
-import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -85,10 +69,13 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -103,7 +90,6 @@ import androidx.compose.ui.text.PlaceholderVerticalAlign
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextLinkStyles
 import androidx.compose.ui.text.buildAnnotatedString
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardCapitalization
@@ -119,7 +105,6 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import app.ciranda.android.BlockKind
-import app.ciranda.android.Channel
 import app.ciranda.android.ChatState
 import app.ciranda.android.Engine
 import app.ciranda.android.Event
@@ -128,12 +113,12 @@ import app.ciranda.android.Message
 import app.ciranda.android.Pictures
 import app.ciranda.android.SessionState
 import app.ciranda.android.Span
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.launch
 import java.text.DateFormat
 import java.time.Instant
 import java.time.ZoneId
 import java.util.Date
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.launch
 
 /**
  * What the composer is doing besides writing: answering a message, or editing one of yours. It
@@ -152,6 +137,9 @@ data class Place(val id: Long, val dm: Boolean, val name: String) {
     /** What its pictures are asked for as (`Pictures`): a private one's are sealed. */
     val pictureKind: String get() = if (dm) "dm:$id" else "picture"
 }
+
+/** What was being written in each chat, kept while the app runs: leaving one for the list is not giving up on it. */
+private val drafts = HashMap<String, String>()
 
 private fun where(s: SessionState, place: Place) = "${s.url}#${if (place.dm) "dm" else ""}${place.id}"
 
@@ -217,7 +205,7 @@ fun ChatView(activity: MainActivity, s: SessionState, chat: ChatState, place: Pl
     val away by remember(list) { derivedStateOf { list.firstVisibleItemIndex > 3 } }
     val scope = rememberCoroutineScope()
     Box(Modifier.fillMaxSize()) {
-        LazyColumn(Modifier.fillMaxSize(), state = list, reverseLayout = true) {
+        LazyColumn(Modifier.fillMaxSize(), state = list, reverseLayout = true, contentPadding = PaddingValues(vertical = 6.dp)) {
             items(rows, key = { it.message.id }, contentType = { "message" }) { row ->
                 Column {
                     if (row.newDay) DayDivider(row.message.createdAt)
@@ -228,16 +216,14 @@ fun ChatView(activity: MainActivity, s: SessionState, chat: ChatState, place: Pl
                 if (chat.loadingOlder) {
                     Box(Modifier.fillMaxWidth().padding(16.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator(Modifier.size(24.dp)) }
                 } else if (!chat.moreBefore) {
-                    Column(Modifier.fillMaxWidth().padding(20.dp)) {
+                    Row(Modifier.fillMaxWidth().padding(20.dp), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
+                        if (place.dm) {
+                            Icon(Glyph.Lock, null, tint = p.faint, modifier = Modifier.size(14.dp))
+                            Spacer(Modifier.width(6.dp))
+                        }
                         Text(
-                            when {
-                                place.dm -> tr(
-                                    "This is the start of your conversation with ${place.name}. Only the two of you can read it, not even whoever runs the server.",
-                                    "Este é o começo da sua conversa com ${place.name}. Só vocês dois conseguem ler, nem quem administra o servidor.",
-                                )
-                                else -> tr("This is the start of #${place.name}.", "Este é o começo de #${place.name}.")
-                            },
-                            color = p.muted, style = MaterialTheme.typography.bodyMedium,
+                            if (place.dm) tr("Only the two of you can read this", "Só vocês dois conseguem ler") else tr("Start of #${place.name}", "Começo de #${place.name}"),
+                            color = p.faint, style = MaterialTheme.typography.bodySmall,
                         )
                     }
                 }
@@ -249,13 +235,13 @@ fun ChatView(activity: MainActivity, s: SessionState, chat: ChatState, place: Pl
             exit = fadeOut(tween(100)) + scaleOut(tween(100), targetScale = 0.8f),
         ) {
             Box(
-                Modifier.size(44.dp).shadow(4.dp, CircleShape).clip(CircleShape).background(p.surface).border(1.dp, p.border, CircleShape)
+                Modifier.size(44.dp).clip(Radius.Control).background(p.popover).border(1.dp, p.strong, Radius.Control)
                     .clickable(role = Role.Button, onClickLabel = tr("Go to the latest message", "Ir para a mensagem mais recente")) {
                         scope.launch { list.animateScrollToItem(0) }
                     },
                 contentAlignment = Alignment.Center,
             ) {
-                Icon(Icons.Filled.KeyboardArrowDown, tr("Latest messages", "Mensagens mais recentes"), tint = p.text)
+                Icon(Glyph.ChevronDown, tr("Latest messages", "Mensagens mais recentes"), tint = p.text)
             }
         }
     }
@@ -268,7 +254,7 @@ private fun DayDivider(at: Long) {
     val day = remember(at) { DateFormat.getDateInstance(DateFormat.LONG).format(Date(at)) }
     Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
         HorizontalDivider(Modifier.weight(1f), color = p.border)
-        Text(day, color = p.muted, style = MaterialTheme.typography.labelSmall, modifier = Modifier.padding(horizontal = 10.dp))
+        Label(day, Modifier.padding(horizontal = 10.dp))
         HorizontalDivider(Modifier.weight(1f), color = p.border)
     }
 }
@@ -283,9 +269,11 @@ private fun MessageRow(s: SessionState, place: Place, m: Message, grouped: Boole
     val mine = m.userId == s.me.id
     val sealed = m.call != null || m.unreadable
     val user = s.user(m.userId)
+    val forMe = remember(m.blocks) { m.blocks.any { b -> b.lines.any { l -> l.any { it.mentionsMe } } } }
     Box {
-        Row(
+        Column(
             Modifier.fillMaxWidth()
+                .then(if (forMe) Modifier.background(p.tint(p.warning)).startBorder(p.warning) else Modifier)
                 .combinedClickable(
                     onClick = {},
                     onLongClickLabel = tr("Message options", "Opções da mensagem"),
@@ -294,50 +282,53 @@ private fun MessageRow(s: SessionState, place: Place, m: Message, grouped: Boole
                         menu = true
                     },
                 )
-                .padding(start = 12.dp, end = 12.dp, top = if (grouped) 1.dp else 10.dp, bottom = 1.dp),
+                .padding(start = 12.dp, end = 12.dp, top = if (forMe) 6.dp else if (grouped) 1.dp else 10.dp, bottom = if (forMe) 6.dp else 1.dp),
         ) {
             // Whoever wrote it, tapped (the picture or the name): their profile.
             val profile = tr("Open profile", "Abrir perfil")
             val toProfile = m.userId?.let { id -> Modifier.clickable(role = Role.Button, onClickLabel = profile) { onProfile(id) } } ?: Modifier
-            if (grouped) {
-                Spacer(Modifier.width(48.dp))
-            } else {
-                Avatar(m.author, user?.avatarHash ?: m.avatar, size = 38.dp, modifier = Modifier.clip(CircleShape).then(toProfile))
-                Spacer(Modifier.width(10.dp))
-            }
-            Column(Modifier.weight(1f)) {
-                m.reply?.let { r -> ReplyLine(s, r.userId, r.body.ifEmpty { r.attachmentName ?: "" }) }
-                if (!grouped) {
-                    val time = remember(m.createdAt) { DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(m.createdAt)) }
-                    Row {
-                        Text(
-                            m.author, color = nameTextColor(m.author), fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.titleSmall,
-                            modifier = Modifier.alignByBaseline().clip(RoundedCornerShape(4.dp)).then(toProfile),
-                        )
-                        Spacer(Modifier.width(6.dp))
-                        Text(time, color = p.muted, style = MaterialTheme.typography.labelSmall, modifier = Modifier.alignByBaseline())
+            m.reply?.let { r -> ReplyLine(s, r.userId, r.body.ifEmpty { r.attachmentName ?: "" }) }
+            Row {
+                if (grouped) {
+                    Spacer(Modifier.width(48.dp))
+                } else {
+                    Avatar(m.author, user?.avatarHash ?: m.avatar, size = 38.dp, modifier = Modifier.clip(CircleShape).then(toProfile))
+                    Spacer(Modifier.width(10.dp))
+                }
+                Column(Modifier.weight(1f)) {
+                    if (!grouped) {
+                        val time = remember(m.createdAt) { DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(m.createdAt)) }
+                        Row {
+                            Text(
+                                m.author, color = p.text, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.titleSmall,
+                                modifier = Modifier.alignByBaseline().clip(RoundedCornerShape(4.dp)).then(toProfile),
+                            )
+                            Box(Modifier.align(Alignment.CenterVertically)) { RoleMark(user?.role, 14.dp) }
+                            Spacer(Modifier.width(8.dp))
+                            Text(time, color = p.faint, style = MonoSmall, modifier = Modifier.alignByBaseline())
+                        }
                     }
-                }
-                when {
-                    m.call != null -> SealedNote(Icons.Filled.Call, m.call)
-                    m.outOfPlace -> SealedNote(
-                        Icons.Filled.Lock,
-                        tr("Refused: this message isn't where it was sent. The server may have moved or repeated it.", "Recusada: esta mensagem não está onde foi enviada. O servidor pode tê-la movido ou repetido."),
-                    )
-                    m.unreadable -> SealedNote(
-                        Icons.Filled.Lock,
-                        tr("This message was sealed to a key this phone doesn't have.", "Esta mensagem foi protegida com uma chave que este celular não tem."),
-                    )
-                    m.body.isNotEmpty() -> Body(m)
-                }
-                if (m.edited) Text(tr("(edited)", "(editada)"), color = p.muted, style = MaterialTheme.typography.labelSmall)
-                m.attachmentHash?.let { Attachment(m, it, place, onPicture) }
-                if (m.reactions.isNotEmpty()) Reactions(s, m, place)
-                if (m.unconfirmed) {
-                    Text(
-                        tr("Sent with a key you haven't confirmed", "Enviada com uma chave que você não confirmou"),
-                        color = p.warning, style = MaterialTheme.typography.labelSmall,
-                    )
+                    when {
+                        m.call != null -> CallLine(m.call)
+                        m.outOfPlace -> SealedNote(
+                            Glyph.Lock,
+                            tr("Refused: the server moved or repeated this message.", "Recusada: o servidor moveu ou repetiu esta mensagem."),
+                        )
+                        m.unreadable -> SealedNote(
+                            Glyph.Lock,
+                            tr("Locked with a key this phone doesn't have", "Trancada com uma chave que este celular não tem"),
+                        )
+                        m.body.isNotEmpty() -> Body(m)
+                    }
+                    if (m.edited) Text(tr("(edited)", "(editada)"), color = p.faint, style = MaterialTheme.typography.labelSmall)
+                    m.attachmentHash?.let { Attachment(m, it, place, onPicture) }
+                    if (m.reactions.isNotEmpty()) Reactions(s, m, place)
+                    if (m.unconfirmed) {
+                        Text(
+                            tr("Sent with a key you haven't confirmed", "Enviada com uma chave que você não confirmou"),
+                            color = p.warning, style = MaterialTheme.typography.labelSmall,
+                        )
+                    }
                 }
             }
         }
@@ -355,36 +346,29 @@ private fun MessageRow(s: SessionState, place: Place, m: Message, grouped: Boole
                         )
                     }
                 }
-                DropdownMenuItem(
-                    { Text(tr("Reply", "Responder")) },
-                    { menu = false; aside.value = Aside(where(s, place), AsideKind.Reply, m) },
-                    leadingIcon = { Icon(Icons.AutoMirrored.Filled.Reply, null) },
-                )
+                MenuItem(Glyph.Reply, tr("Reply", "Responder")) {
+                    menu = false
+                    aside.value = Aside(where(s, place), AsideKind.Reply, m)
+                }
             }
             if (m.body.isNotEmpty()) {
-                DropdownMenuItem(
-                    { Text(tr("Copy text", "Copiar texto")) },
-                    {
-                        menu = false
-                        ctx.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("message", m.body))
-                    },
-                    leadingIcon = { Icon(Icons.Filled.ContentCopy, null) },
-                )
+                MenuItem(Glyph.Copy, tr("Copy text", "Copiar texto")) {
+                    menu = false
+                    ctx.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("message", m.body))
+                }
             }
             if (mine && !sealed) {
-                DropdownMenuItem(
-                    { Text(tr("Edit", "Editar")) },
-                    { menu = false; aside.value = Aside(where(s, place), AsideKind.Edit, m) },
-                    leadingIcon = { Icon(Icons.Filled.Edit, null) },
-                )
+                MenuItem(Glyph.Edit, tr("Edit", "Editar")) {
+                    menu = false
+                    aside.value = Aside(where(s, place), AsideKind.Edit, m)
+                }
             }
             // In a private conversation it goes for both, and only its writer can; no admin there.
             if (mine || (s.me.admin && !place.dm)) {
-                DropdownMenuItem(
-                    { Text(tr("Delete", "Apagar"), color = p.danger) },
-                    { menu = false; Engine.send(if (place.dm) "dmDelete" else "delete", "id" to m.id) },
-                    leadingIcon = { Icon(Icons.Filled.Delete, null, tint = p.danger) },
-                )
+                MenuItem(Glyph.Delete, tr("Delete", "Apagar"), danger = true) {
+                    menu = false
+                    Engine.send(if (place.dm) "dmDelete" else "delete", "id" to m.id)
+                }
             }
         }
     }
@@ -403,7 +387,21 @@ private fun react(s: SessionState, place: Place, m: Message, emoji: String) {
     }
 }
 
-/** A line in place of a message's words: a call, or a message that didn't open here. */
+/** A private call, in the conversation it was in. */
+@Composable
+private fun CallLine(text: String) {
+    val p = LocalPalette.current
+    Row(
+        Modifier.padding(vertical = 3.dp).clip(CircleShape).background(p.layer).border(1.dp, p.border, CircleShape).padding(horizontal = 12.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(Glyph.Phone, null, tint = p.muted, modifier = Modifier.size(15.dp))
+        Spacer(Modifier.width(8.dp))
+        Text(text, color = p.muted, style = MaterialTheme.typography.bodySmall)
+    }
+}
+
+/** A line in place of the words of a message that didn't open here. */
 @Composable
 private fun SealedNote(icon: androidx.compose.ui.graphics.vector.ImageVector, text: String) {
     val p = LocalPalette.current
@@ -414,16 +412,30 @@ private fun SealedNote(icon: androidx.compose.ui.graphics.vector.ImageVector, te
     }
 }
 
+/** What a message answers, over it, with a line that turns down to who wrote it. */
 @Composable
 private fun ReplyLine(s: SessionState, userId: Long?, text: String) {
     val p = LocalPalette.current
-    Row(Modifier.padding(bottom = 2.dp), verticalAlignment = Alignment.CenterVertically) {
-        Icon(Icons.AutoMirrored.Filled.Reply, null, tint = p.muted, modifier = Modifier.size(14.dp))
-        Spacer(Modifier.width(4.dp))
-        Text(
-            "${s.user(userId)?.name ?: tr("someone", "alguém")}: $text", color = p.muted, style = MaterialTheme.typography.labelMedium,
-            maxLines = 1, overflow = TextOverflow.Ellipsis,
-        )
+    val user = s.user(userId)
+    val name = user?.name ?: tr("someone", "alguém")
+    Row(Modifier.padding(bottom = 3.dp).height(IntrinsicSize.Min), verticalAlignment = Alignment.CenterVertically) {
+        Canvas(Modifier.width(48.dp).fillMaxHeight()) {
+            val x = 19.dp.toPx()
+            val turn = 6.dp.toPx()
+            val y = size.height / 2
+            val line = Path().apply {
+                moveTo(x, size.height)
+                lineTo(x, y + turn)
+                quadraticTo(x, y, x + turn, y)
+                lineTo(size.width - 5.dp.toPx(), y)
+            }
+            drawPath(line, p.strong, style = Stroke(1.5.dp.toPx(), cap = StrokeCap.Round))
+        }
+        Avatar(name, user?.avatarHash, size = 17.dp)
+        Spacer(Modifier.width(6.dp))
+        Text(name, color = p.muted, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold, maxLines = 1)
+        Spacer(Modifier.width(6.dp))
+        Text(text, color = p.faint, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 
@@ -434,9 +446,9 @@ private fun Body(m: Message) {
     for (b in m.blocks) {
         when (b.kind) {
             BlockKind.Code -> Text(
-                b.code ?: "", fontFamily = FontFamily.Monospace, color = p.text, style = MaterialTheme.typography.bodyMedium,
-                modifier = Modifier.padding(vertical = 3.dp).fillMaxWidth().clip(RoundedCornerShape(6.dp)).background(p.raised)
-                    .horizontalScroll(rememberScrollState()).padding(8.dp),
+                b.code ?: "", fontFamily = GeistMono, color = p.text, style = MaterialTheme.typography.bodySmall,
+                modifier = Modifier.padding(vertical = 3.dp).fillMaxWidth().clip(Radius.Inner).background(p.well).border(1.dp, p.border, Radius.Inner)
+                    .horizontalScroll(rememberScrollState()).padding(10.dp),
             )
             // The bar is as tall as the quote: the row is as tall as its text, and the bar takes that.
             BlockKind.Quote -> Row(Modifier.padding(vertical = 2.dp).height(IntrinsicSize.Min)) {
@@ -480,11 +492,11 @@ private fun styled(spans: List<Span>, bold: Boolean, p: Palette): Styled {
                     }
                     appendInlineContent(id, ":${sp.emojiName}:")
                 }
-                sp.code != null -> withStyle(SpanStyle(fontFamily = FontFamily.Monospace, background = p.raised)) { append(sp.code) }
+                sp.code != null -> withStyle(SpanStyle(fontFamily = GeistMono, fontSize = 0.9.em, background = p.raised)) { append(sp.code) }
                 sp.mention != null -> withStyle(
-                    SpanStyle(color = p.accent, fontWeight = FontWeight.SemiBold, background = if (sp.mentionsMe) p.accent.copy(alpha = 0.18f) else Color.Transparent),
+                    SpanStyle(color = p.accentText, fontWeight = FontWeight.Medium, background = p.accentSoft),
                 ) { append(sp.mention) }
-                sp.url != null -> withLink(LinkAnnotation.Url(sp.url, TextLinkStyles(SpanStyle(color = p.accent, textDecoration = TextDecoration.Underline)))) {
+                sp.url != null -> withLink(LinkAnnotation.Url(sp.url, TextLinkStyles(SpanStyle(color = p.accentText, textDecoration = TextDecoration.Underline)))) {
                     withStyle(style) { append(sp.text ?: sp.url) }
                 }
                 else -> withStyle(style) { append(sp.text ?: "") }
@@ -513,8 +525,8 @@ private fun Attachment(m: Message, hash: String, place: Place, onPicture: (Viewi
     if (image && !Pictures.failed(hash)) {
         val pic = Pictures.get(hash, place.pictureKind)
         Box(
-            Modifier.padding(top = 4.dp).widthIn(max = 300.dp).heightIn(min = 80.dp, max = 320.dp).clip(RoundedCornerShape(10.dp))
-                .background(p.raised).clickable(role = Role.Button, onClickLabel = tr("Open picture", "Abrir imagem")) { onPicture(Viewing(hash, m.attachmentName, place.pictureKind)) }
+            Modifier.padding(top = 4.dp).widthIn(max = 300.dp).heightIn(min = 80.dp, max = 320.dp).clip(Radius.Card)
+                .background(p.layer).border(1.dp, p.border, Radius.Card).clickable(role = Role.Button, onClickLabel = tr("Open picture", "Abrir imagem")) { onPicture(Viewing(hash, m.attachmentName, place.pictureKind)) }
                 .semantics { contentDescription = m.attachmentName ?: "" },
             contentAlignment = Alignment.Center,
         ) {
@@ -527,8 +539,8 @@ private fun Attachment(m: Message, hash: String, place: Place, onPicture: (Viewi
         return
     }
     Row(
-        Modifier.padding(top = 4.dp).widthIn(max = 320.dp).clip(RoundedCornerShape(10.dp)).border(1.dp, p.border, RoundedCornerShape(10.dp))
-            .background(p.surface).clickable(role = Role.Button, onClickLabel = tr("Download", "Baixar")) {
+        Modifier.padding(top = 4.dp).widthIn(max = 320.dp).clip(Radius.Card).background(p.layer).border(1.dp, p.border, Radius.Card)
+            .clickable(role = Role.Button, onClickLabel = tr("Download", "Baixar")) {
                 if (place.dm) {
                     Engine.send("dmFile", "conversationId" to place.id, "hash" to hash)
                 } else {
@@ -538,11 +550,11 @@ private fun Attachment(m: Message, hash: String, place: Place, onPicture: (Viewi
             }.padding(12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Icon(Icons.AutoMirrored.Filled.InsertDriveFile, null, tint = p.accent)
-        Spacer(Modifier.width(10.dp))
+        IconTile(Glyph.Paperclip, 38.dp)
+        Spacer(Modifier.width(12.dp))
         Column {
-            Text(m.attachmentName ?: tr("File", "Arquivo"), color = p.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            m.attachmentBytes?.let { Text(formatBytes(it), color = p.muted, style = MaterialTheme.typography.labelSmall) }
+            Text(m.attachmentName ?: tr("File", "Arquivo"), color = p.text, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            m.attachmentBytes?.let { Text(formatBytes(it), color = p.faint, style = MonoSmall) }
         }
     }
 }
@@ -555,19 +567,17 @@ private fun Reactions(s: SessionState, m: Message, place: Place) {
         for (r in m.reactions) {
             val mine = s.me.id in r.userIds
             val custom = s.emojis.firstOrNull { ":${it.name}:" == r.emoji || it.name == r.emoji }
-            val shape = RoundedCornerShape(16.dp)
             Row(
-                Modifier.heightIn(min = 32.dp).clip(shape)
-                    .background(if (mine) p.accent.copy(alpha = 0.22f) else p.raised)
-                    .border(1.dp, if (mine) p.accent else Color.Transparent, shape)
+                Modifier.heightIn(min = 32.dp).clip(CircleShape).background(if (mine) p.accentSoft else p.layer)
+                    .border(1.dp, if (mine) p.accent.copy(alpha = 0.5f) else p.border, CircleShape)
                     .toggleable(mine, role = Role.Switch) { react(s, place, m, r.emoji) }
                     .padding(horizontal = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 val pic = custom?.let { Pictures.get(it.hash) }
                 if (pic != null) Image(pic, r.emoji, Modifier.size(18.dp)) else Text(r.emoji, fontSize = 15.sp)
-                Spacer(Modifier.width(4.dp))
-                Text("${r.count}", color = if (mine) p.accent else p.muted, style = MaterialTheme.typography.labelMedium)
+                Spacer(Modifier.width(6.dp))
+                Text("${r.count}", color = if (mine) p.accentText else p.muted, style = MonoSmall)
             }
         }
     }
@@ -584,16 +594,16 @@ fun PictureViewer(activity: MainActivity, picture: Viewing, onClose: () -> Unit)
             contentAlignment = Alignment.Center,
         ) {
             Pictures.get(picture.hash, picture.kind)?.let { Image(it, picture.name, Modifier.fillMaxSize(), contentScale = ContentScale.Fit) }
-            val dark = IconButtonDefaults.iconButtonColors(containerColor = Color.Black.copy(alpha = 0.45f), contentColor = Color.White)
+            val dark = Color.Black.copy(alpha = 0.5f)
             Row(Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(4.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                IconButton({ activity.sharePicture(picture.hash) }, colors = dark) {
-                    Icon(Icons.Filled.Share, tr("Share", "Compartilhar"))
+                IconButton({ activity.sharePicture(picture.hash) }, fill = dark) {
+                    Icon(Glyph.Share, tr("Share", "Compartilhar"), tint = Color.White)
                 }
-                IconButton({ activity.savePicture(picture.hash, picture.name) }, colors = dark) {
-                    Icon(Icons.Filled.Download, tr("Save to gallery", "Salvar na galeria"))
+                IconButton({ activity.savePicture(picture.hash, picture.name) }, fill = dark) {
+                    Icon(Glyph.Download, tr("Save to gallery", "Salvar na galeria"), tint = Color.White)
                 }
                 // Tapping anywhere closes it; this is for whoever does not know that.
-                IconButton(onClose, colors = dark) { Icon(Icons.Filled.Close, tr("Close", "Fechar")) }
+                IconButton(onClose, fill = dark) { Icon(Glyph.Close, tr("Close", "Fechar"), tint = Color.White) }
             }
         }
     }
@@ -603,8 +613,7 @@ fun PictureViewer(activity: MainActivity, picture: Viewing, onClose: () -> Unit)
 fun Composer(activity: MainActivity, s: SessionState, place: Place) {
     val p = LocalPalette.current
     val here = where(s, place)
-    // The draft survives the screen turning, per channel.
-    var text by rememberSaveable(here) { mutableStateOf("") }
+    var text by rememberSaveable(here) { mutableStateOf(drafts[here] ?: "") }
     val now = aside.collectAsState().value?.takeIf { it.where == here }
     val reply = now?.takeIf { it.kind == AsideKind.Reply }?.message
     val edit = now?.takeIf { it.kind == AsideKind.Edit }?.message
@@ -624,6 +633,10 @@ fun Composer(activity: MainActivity, s: SessionState, place: Place) {
         }
     }
     LaunchedEffect(edit?.id) { edit?.let { text = it.body } }
+    // An edit is not a draft: leaving in the middle of one keeps nothing.
+    LaunchedEffect(text, edit == null) {
+        if (edit == null && text.isNotBlank()) drafts[here] = text else drafts.remove(here)
+    }
     // Answering or editing is for writing: the keyboard comes up with it.
     LaunchedEffect(now?.message?.id, now?.kind) {
         if (now != null) {
@@ -634,9 +647,11 @@ fun Composer(activity: MainActivity, s: SessionState, place: Place) {
         }
     }
     val canSend = text.isNotBlank()
-    val sendTint by animateColorAsState(if (canSend) p.accent else p.muted, tween(120), label = "send")
-    // The bar under it keeps clear of the navigation bar; while typing, the keyboard's height does.
-    Column(Modifier.fillMaxWidth().background(p.surface).topBorder(p.border).imePadding()) {
+    val sendFill by animateColorAsState(if (canSend) p.accent else Color.Transparent, tween(120), label = "send")
+    val touches = remember { MutableInteractionSource() }
+    val writing by touches.collectIsFocusedAsState()
+    // Clear of the navigation bar; while typing, of the keyboard.
+    Column(Modifier.fillMaxWidth().navigationBarsPadding().imePadding().padding(8.dp)) {
         val banner = when {
             edit != null -> tr("Editing your message", "Editando sua mensagem")
             reply != null -> tr("Replying to ${reply.author}", "Respondendo a ${reply.author}")
@@ -644,38 +659,47 @@ fun Composer(activity: MainActivity, s: SessionState, place: Place) {
             else -> null
         }
         banner?.let {
-            Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text(it, color = p.muted, style = MaterialTheme.typography.labelMedium, modifier = Modifier.weight(1f).padding(top = 6.dp))
+            Row(
+                Modifier.padding(bottom = 6.dp).fillMaxWidth().clip(Radius.Control).background(p.layer).border(1.dp, p.border, Radius.Control).heightIn(min = 44.dp).padding(start = 14.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(if (edit != null) Glyph.Edit else if (reply != null) Glyph.Reply else Glyph.Paperclip, null, Modifier.size(17.dp), tint = p.accentText)
+                Spacer(Modifier.width(10.dp))
+                Text(it, color = p.muted, style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
                 if (!uploading) {
                     IconButton({
                         aside.value = null
                         if (edit != null) text = ""
                     }) {
-                        Icon(Icons.Filled.Close, tr("Cancel", "Cancelar"), tint = p.muted, modifier = Modifier.size(18.dp))
+                        Icon(Glyph.Close, tr("Cancel", "Cancelar"), tint = p.muted, modifier = Modifier.size(18.dp))
                     }
                 }
             }
         }
-        Row(Modifier.fillMaxWidth().padding(6.dp), verticalAlignment = Alignment.Bottom) {
+        // One box for the file, the words and the button, as the desktop has it.
+        Row(
+            Modifier.fillMaxWidth().clip(Radius.Menu).background(p.raised).border(1.dp, if (writing) p.accent else p.border, Radius.Menu),
+            verticalAlignment = Alignment.Bottom,
+        ) {
             IconButton({ activity.pickAttachment(place.id, text, place.dm) }, enabled = edit == null && !uploading) {
-                Icon(Icons.Filled.AddCircle, tr("Send a file", "Enviar arquivo"), tint = p.muted)
+                Icon(Glyph.Plus, tr("Send a file", "Enviar arquivo"), tint = p.muted)
             }
-            TextField(
+            BasicTextField(
                 text, { text = it },
                 modifier = Modifier.weight(1f).heightIn(min = 48.dp, max = 160.dp).focusRequester(focus),
-                placeholder = {
-                    Text(
-                        if (place.dm) tr("Message ${place.name}", "Mensagem para ${place.name}") else tr("Message #${place.name}", "Mensagem em #${place.name}"),
-                        maxLines = 1, overflow = TextOverflow.Ellipsis,
-                    )
-                },
-                shape = RoundedCornerShape(22.dp),
-                keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
-                colors = TextFieldDefaults.colors(
-                    focusedContainerColor = p.raised, unfocusedContainerColor = p.raised,
-                    focusedIndicatorColor = Color.Transparent, unfocusedIndicatorColor = Color.Transparent,
-                ),
-            )
+                textStyle = MaterialTheme.typography.bodyLarge.copy(color = p.text), cursorBrush = SolidColor(p.accent),
+                keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences), interactionSource = touches,
+            ) { inner ->
+                Box(Modifier.padding(horizontal = 4.dp, vertical = 13.dp), contentAlignment = Alignment.CenterStart) {
+                    if (text.isEmpty()) {
+                        Text(
+                            if (place.dm) tr("Message", "Mensagem") else tr("Message #${place.name}", "Mensagem em #${place.name}"),
+                            color = p.faint, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    inner()
+                }
+            }
             IconButton(
                 {
                     val body = text.trim()
@@ -692,9 +716,9 @@ fun Composer(activity: MainActivity, s: SessionState, place: Place) {
                     text = ""
                     aside.value = null
                 },
-                enabled = canSend,
+                fill = sendFill,
             ) {
-                Icon(Icons.AutoMirrored.Filled.Send, tr("Send", "Enviar"), tint = sendTint)
+                Icon(Glyph.Send, tr("Send", "Enviar"), Modifier.size(20.dp), tint = if (canSend) p.onAccent else p.faint)
             }
         }
     }

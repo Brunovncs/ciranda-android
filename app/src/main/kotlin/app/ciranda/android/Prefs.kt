@@ -18,6 +18,9 @@ object Prefs {
     /** Whether the lock was offered after a sign-in already, taken or not: it is offered once. */
     val lockOffered = MutableStateFlow(false)
 
+    /** The palette (`ui/Theme.kt`), by its key. */
+    val theme = MutableStateFlow("system")
+
     /** The newest version whose "What's new" was shown (`News`); empty before the first. */
     val newsSeen = MutableStateFlow("")
 
@@ -31,6 +34,7 @@ object Prefs {
         lock.value = sp.getBoolean("lock", false)
         lockAfterSec.value = sp.getInt("lockAfterSec", 60)
         lockOffered.value = sp.getBoolean("lockOffered", false)
+        theme.value = sp.getString("theme", "system") ?: "system"
         newsSeen.value = sp.getString("newsSeen", "") ?: ""
         updatedInstall = try {
             val info = ctx.packageManager.getPackageInfo(ctx.packageName, 0)
@@ -46,6 +50,11 @@ object Prefs {
         if (now.isNotBlank() && !Updater.isNewer(version, now)) return
         sp.edit().putString("newsSeen", version).apply()
         newsSeen.value = version
+    }
+
+    fun setTheme(key: String) {
+        sp.edit().putString("theme", key).apply()
+        theme.value = key
     }
 
     fun setNotify(on: Boolean) {
